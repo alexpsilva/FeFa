@@ -12,7 +12,8 @@
 		submitLabel,
 		cancelHref,
 		hidden,
-		before
+		before,
+		prescription
 	}: {
 		values: { occurredOn: string; note: string };
 		errors?: Record<string, string>;
@@ -21,6 +22,8 @@
 		cancelHref: string;
 		hidden?: Snippet;
 		before?: Snippet;
+		/** The prescription section, placed after the note. */
+		prescription?: Snippet;
 	} = $props();
 
 	let dirty = $state(false);
@@ -67,17 +70,19 @@
 	</div>
 
 	<div>
-		<label class="label" for="note">Conteúdo da consulta <span class="text-red-700">*</span></label>
+		<label class="label" for="note">Conteúdo da consulta</label>
+		<p id="note-hint" class="mb-1 text-xs text-slate-500">Pode ficar em branco quando a consulta só altera a prescrição.</p>
 		<textarea
-			class="field min-h-[50dvh] leading-relaxed sm:min-h-80"
+			class="field min-h-[40dvh] leading-relaxed sm:min-h-80"
 			id="note"
 			name="note"
-			required
 			aria-invalid={!!errors.note}
-			aria-describedby={errors.note ? 'note-error' : undefined}>{values.note}</textarea
+			aria-describedby={errors.note ? 'note-error note-hint' : 'note-hint'}>{values.note}</textarea
 		>
 		<FieldError id="note-error" message={errors.note} />
 	</div>
+
+	{@render prescription?.()}
 
 	<div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
 		<a class="btn-secondary" href={cancelHref}>Cancelar</a>

@@ -18,7 +18,7 @@ function hiddenValue(html: string, name: string) {
 test('health check reaches the database', async ({ request }) => {
 	const response = await request.get('/healthz');
 	expect(response.status()).toBe(200);
-	expect(await response.json()).toEqual({ ok: true, migrations: 1 });
+	expect(await response.json()).toEqual({ ok: true, migrations: 3 });
 });
 
 test('pages need a signed-in doctor', async ({ request }) => {
@@ -134,4 +134,130 @@ test('signing out ends the session', async ({ request }) => {
 	const response = await request.post('/logout', { form: {} });
 	expect(response.url()).toContain('/login');
 	expect((await request.get('/pacientes')).url()).toContain('/login');
+});
+
+function currentItemIds(html: string) {
+	return [...html.matchAll(/name="current\.([0-9a-f-]{36})\.action"/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i);
+}
+
+test('prescription: start, stop and change medications through encounters', async ({ request }) => {
+	await signIn(request, DOCTOR_A.email);
+	const created = await request.post('/pacientes/novo', { form: { name: uniqueName('Prescrição'), phones: '' } });
+	const patientUrl = new URL(created.url()).pathname;
+	expect(await created.text()).toContain('Nenhum remédio em uso registrado.');
+
+	// Suggestions come from the shared catalog from the first visit
+	const suggestions = await (await request.get('/medicamentos?busca=losart', { headers: { accept: 'application/json' } })).json();
+	expect(suggestions.items[0].name).toBe('Losartana potássica 50 mg, comprimido');
+
+	// A note is needed unless the encounter changes the prescription
+	let response = await request.post(`${patientUrl}/consultas/nova`, { form: { occurredOn: '2026-01-10', note: '' } });
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('Escreva o conteúdo da consulta ou altere a prescrição.');
+
+	// First encounter: two medications, one of them from another doctor, no note
+	response = await request.post(`${patientUrl}/consultas/nova`, {
+		form: {
+			occurredOn: '2026-01-10',
+			note: '',
+			'added.0.id': '',
+			'added.0.name': suggestions.items[0].name,
+			'added.0.medicationId': suggestions.items[0].id,
+			'added.0.dosage': '1 comprimido pela manhã',
+			'added.1.id': '',
+			'added.1.name': 'Remédio Fictício 10 mg',
+			'added.1.dosage': '1 cápsula à noite',
+			'added.1.fromOther': 'on',
+			'added.1.otherDoctorName': 'Dra. Outra'
+		}
+	});
+	let html = await response.text();
+	expect(new URL(response.url()).pathname).toBe(patientUrl);
+	expect(html).toContain('Prescrição atual');
+	expect(html).toContain('Iniciou Losartana potássica 50 mg, comprimido');
+	expect(html).toContain('outro médico: Dra. Outra');
+
+	// Second encounter: stop the other doctor's medication and change the Losartana dose
+	const form = await (await request.get(`${patientUrl}/consultas/nova`)).text();
+	const [first, second] = currentItemIds(form);
+	const losartanaId = form.indexOf(`current.${first}.action`) < form.indexOf('Remédio Fictício') ? first : second;
+	const otherId = losartanaId === first ? second : first;
+	response = await request.post(`${patientUrl}/consultas/nova`, {
+		form: {
+			occurredOn: '2026-02-10',
+			note: 'Retorno fictício.',
+			[`current.${losartanaId}.action`]: 'change',
+			[`current.${losartanaId}.name`]: 'Losartana potássica 100 mg',
+			[`current.${losartanaId}.dosage`]: '1 comprimido pela manhã',
+			[`current.${otherId}.action`]: 'stop'
+		}
+	});
+	html = await response.text();
+	expect(html).toContain('Losartana potássica 50 mg, comprimido → Losartana potássica 100 mg');
+	expect(html).toContain('Suspendeu Remédio Fictício 10 mg');
+	expect(html).toContain('Ver prescrição após esta consulta (1)');
+	const current = html.slice(html.indexOf('data-testid="current-prescription"'), html.indexOf('id="history-title"'));
+	expect(current).toContain('Losartana potássica 100 mg');
+	expect(current).not.toContain('Remédio Fictício 10 mg');
+
+	// Deleting the second encounter warns, then undoes its changes
+	const secondPath = html.match(new RegExp(`href="(${patientUrl}/consultas/[0-9a-f-]{36})"`))![1];
+	const editPage = await (await request.get(secondPath)).text();
+	expect(editPage).toContain('excluir esta consulta não pode ser desfeito');
+	expect(editPage).toContain('Remédio Fictício 10 mg volta para a prescrição');
+	html = await (await request.post(`${secondPath}?/delete`, { form: {} })).text();
+	expect(html).toContain('Consulta excluída.');
+	const after = html.slice(html.indexOf('data-testid="current-prescription"'), html.indexOf('id="history-title"'));
+	expect(after).toContain('Losartana potássica 50 mg, comprimido');
+	expect(after).toContain('Remédio Fictício 10 mg');
+});
+
+test("a doctor cannot see or use another doctor's medications or prescription", async ({ playwright, baseURL }) => {
+	const a = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
+	const b = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
+	await signIn(a, DOCTOR_A.email);
+	await signIn(b, DOCTOR_B.email);
+
+	const secretName = `Remédio Sigiloso ${Math.random().toString(36).slice(2, 8)}`;
+	const patientA = new URL((await a.post('/pacientes/novo', { form: { name: uniqueName('Sigilo'), phones: '' } })).url()).pathname;
+	let html = await (
+		await a.post(`${patientA}/consultas/nova`, {
+			form: { occurredOn: '2026-01-10', note: '', 'added.0.id': '', 'added.0.name': secretName, 'added.0.dosage': 'x' }
+		})
+	).text();
+	const encounterA = html.match(new RegExp(`href="(${patientA}/consultas/[0-9a-f-]{36})"`))![1];
+	const mine = await (await a.get(`/medicamentos?busca=${encodeURIComponent(secretName)}`, { headers: { accept: 'application/json' } })).json();
+	expect(mine.items).toHaveLength(1);
+	const [itemA] = currentItemIds(await (await a.get(`${patientA}/consultas/nova`)).text());
+
+	// B does not get A's medication as a suggestion
+	const theirs = await (await b.get(`/medicamentos?busca=${encodeURIComponent(secretName)}`, { headers: { accept: 'application/json' } })).json();
+	expect(theirs.items).toEqual([]);
+
+	// B cannot open, change or delete A's encounters or prescription
+	expect((await b.get(encounterA)).status()).toBe(404);
+	expect((await b.get(`${patientA}/consultas/nova`)).status()).toBe(404);
+	expect((await b.post(`${encounterA}?/save`, { form: { occurredOn: '2026-01-10', note: 'x', [`current.${itemA}.action`]: 'stop' } })).status()).toBe(404);
+	expect((await b.post(`${encounterA}?/delete`, { form: {} })).status()).toBe(404);
+
+	// B using A's medication or item ids on B's own patient does not reach them
+	const patientB = new URL((await b.post('/pacientes/novo', { form: { name: uniqueName('Outro'), phones: '' } })).url()).pathname;
+	const refused = await b.post(`${patientB}/consultas/nova`, {
+		form: { occurredOn: '2026-01-11', note: 'x', [`current.${itemA}.action`]: 'stop' }
+	});
+	expect(refused.status()).toBe(409);
+	html = await (
+		await b.post(`${patientB}/consultas/nova`, {
+			form: { occurredOn: '2026-01-11', note: '', 'added.0.id': '', 'added.0.name': 'Outro nome', 'added.0.medicationId': mine.items[0].id }
+		})
+	).text();
+	expect(html).toContain('Iniciou Outro nome');
+	expect(html).not.toContain(secretName);
+
+	// A's prescription is unchanged
+	html = await (await a.get(patientA)).text();
+	expect(html.slice(html.indexOf('data-testid="current-prescription"'), html.indexOf('id="history-title"'))).toContain(secretName);
+
+	await a.dispose();
+	await b.dispose();
 });

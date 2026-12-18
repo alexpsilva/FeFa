@@ -5,6 +5,15 @@ import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from 'dri
 import { digitsOnly, normalizeName } from '#lib/format.ts';
 import type { Db } from './db';
 import { auditEvents, doctors, encounters, patients, type Encounter, type Patient } from './db/schema';
+import {
+	applyPrescription,
+	checkPrescriptionOrder,
+	emptyPrescription,
+	PrescriptionError,
+	prescriptionDeletionImpact,
+	undoPrescriptionOf,
+	type PrescriptionInput
+} from './prescriptions';
 
 export const PAGE_SIZE = 20;
 
@@ -24,6 +33,23 @@ export type EncounterInput = { occurredOn: string; note: string };
 
 /** The edit was based on an older version: someone saved the record in the meantime. */
 export type Conflict = { conflict: true; current: Date };
+
+/** The prescription part of an encounter could not be saved; nothing was saved. */
+export type PrescriptionRefusal = { prescriptionError: string };
+
+export function isPrescriptionRefusal(value: unknown): value is PrescriptionRefusal {
+	return typeof value === 'object' && value !== null && 'prescriptionError' in value;
+}
+
+/** Runs a transaction, turning a PrescriptionError into a refusal (the transaction rolls back). */
+async function withPrescription<T>(run: () => Promise<T>): Promise<T | PrescriptionRefusal> {
+	try {
+		return await run();
+	} catch (e) {
+		if (e instanceof PrescriptionError) return { prescriptionError: e.message };
+		throw e;
+	}
+}
 
 function snapshotPatient(p: Patient) {
 	return {
@@ -254,27 +280,36 @@ export async function getEncounter(db: Db, doctorId: string, patientId: string, 
 	return encounter ?? null;
 }
 
-export async function createEncounter(db: Db, doctorId: string, patientId: string, input: EncounterInput) {
+export async function createEncounter(
+	db: Db,
+	doctorId: string,
+	patientId: string,
+	input: EncounterInput,
+	prescription: PrescriptionInput = emptyPrescription()
+): Promise<Encounter | PrescriptionRefusal | null> {
 	if (!(await getPatient(db, doctorId, patientId))) return null;
-	return db.transaction(async (tx) => {
-		const [encounter] = await tx
-			.insert(encounters)
-			.values({
-				doctorId,
-				patientId,
-				occurredOn: input.occurredOn,
-				note: input.note,
-				createdBy: doctorId,
-				updatedBy: doctorId
-			})
-			.returning();
-		await tx
-			.insert(auditEvents)
-			.values({ actorId: doctorId, entity: 'encounter', entityId: encounter.id, action: 'create' });
-		// Recently attended patients come first in the patient list
-		await tx.update(patients).set({ updatedAt: new Date() }).where(eq(patients.id, patientId));
-		return encounter;
-	});
+	return withPrescription(() =>
+		db.transaction(async (tx) => {
+			const [encounter] = await tx
+				.insert(encounters)
+				.values({
+					doctorId,
+					patientId,
+					occurredOn: input.occurredOn,
+					note: input.note,
+					createdBy: doctorId,
+					updatedBy: doctorId
+				})
+				.returning();
+			await tx
+				.insert(auditEvents)
+				.values({ actorId: doctorId, entity: 'encounter', entityId: encounter.id, action: 'create' });
+			await applyPrescription(tx, doctorId, patientId, encounter, prescription);
+			// Recently attended patients come first in the patient list
+			await tx.update(patients).set({ updatedAt: new Date() }).where(eq(patients.id, patientId));
+			return encounter;
+		})
+	);
 }
 
 export async function updateEncounter(
@@ -283,50 +318,85 @@ export async function updateEncounter(
 	patientId: string,
 	encounterId: string,
 	input: EncounterInput,
-	expectedUpdatedAt?: string
-): Promise<Encounter | Conflict | null> {
+	expectedUpdatedAt?: string,
+	prescription: PrescriptionInput = emptyPrescription()
+): Promise<Encounter | Conflict | PrescriptionRefusal | null> {
 	if (!isUuid(encounterId) || !(await getPatient(db, doctorId, patientId))) return null;
-	return db.transaction(async (tx) => {
-		const [current] = await tx
-			.select()
-			.from(encounters)
-			.where(and(eq(encounters.id, encounterId), visibleEncounter(doctorId, patientId)))
-			.for('update');
-		if (!current) return null;
-		if (expectedUpdatedAt && current.updatedAt.toISOString() !== expectedUpdatedAt) {
-			return { conflict: true, current: current.updatedAt } as const;
-		}
-		if (current.note === input.note && current.occurredOn === input.occurredOn) return current;
-		const [updated] = await tx
-			.update(encounters)
-			.set({ occurredOn: input.occurredOn, note: input.note, updatedAt: new Date(), updatedBy: doctorId })
-			.where(eq(encounters.id, encounterId))
-			.returning();
-		await tx.insert(auditEvents).values({
-			actorId: doctorId,
-			entity: 'encounter',
-			entityId: encounterId,
-			action: 'update',
-			before: snapshotEncounter(current)
-		});
-		return updated;
-	});
+	return withPrescription(() =>
+		db.transaction(async (tx) => {
+			const [current] = await tx
+				.select()
+				.from(encounters)
+				.where(and(eq(encounters.id, encounterId), visibleEncounter(doctorId, patientId)))
+				.for('update');
+			if (!current) return null;
+			if (expectedUpdatedAt && current.updatedAt.toISOString() !== expectedUpdatedAt) {
+				return { conflict: true, current: current.updatedAt } as const;
+			}
+			const textChanged = current.note !== input.note || current.occurredOn !== input.occurredOn;
+			let updated = current;
+			if (textChanged) {
+				[updated] = await tx
+					.update(encounters)
+					.set({ occurredOn: input.occurredOn, note: input.note, updatedAt: new Date(), updatedBy: doctorId })
+					.where(eq(encounters.id, encounterId))
+					.returning();
+				await tx.insert(auditEvents).values({
+					actorId: doctorId,
+					entity: 'encounter',
+					entityId: encounterId,
+					action: 'update',
+					before: snapshotEncounter(current)
+				});
+			}
+			const prescriptionChanged = await applyPrescription(tx, doctorId, patientId, updated, prescription);
+			if (current.occurredOn !== input.occurredOn) await checkPrescriptionOrder(tx, doctorId, patientId);
+			if (prescriptionChanged && !textChanged) {
+				// Other open copies of this encounter must notice the change
+				[updated] = await tx
+					.update(encounters)
+					.set({ updatedAt: new Date(), updatedBy: doctorId })
+					.where(eq(encounters.id, encounterId))
+					.returning();
+			}
+			return updated;
+		})
+	);
 }
 
+/** A later encounter already changed medications this encounter started. */
+export type DeletionBlocked = { blockedBy: { medicationName: string; occurredOn: string }[] };
+
+export function isDeletionBlocked(value: unknown): value is DeletionBlocked {
+	return typeof value === 'object' && value !== null && 'blockedBy' in value;
+}
+
+/**
+ * Soft-deletes an encounter and undoes what it changed in the prescription. Refused while a later
+ * encounter builds on those changes. For the doctor the deletion is final; the rows are kept.
+ */
 export async function softDeleteEncounter(
 	db: Db,
 	doctorId: string,
 	patientId: string,
 	encounterId: string
-): Promise<boolean> {
+): Promise<boolean | DeletionBlocked> {
 	if (!isUuid(encounterId) || !(await getPatient(db, doctorId, patientId))) return false;
 	return db.transaction(async (tx) => {
-		const [deleted] = await tx
-			.update(encounters)
-			.set({ deletedAt: new Date(), deletedBy: doctorId })
-			.where(and(eq(encounters.id, encounterId), visibleEncounter(doctorId, patientId)))
-			.returning({ id: encounters.id });
-		if (!deleted) return false;
+		await tx
+			.select({ id: patients.id })
+			.from(patients)
+			.where(and(eq(patients.id, patientId), eq(patients.doctorId, doctorId)))
+			.for('update');
+		const [found] = await tx
+			.select({ id: encounters.id })
+			.from(encounters)
+			.where(and(eq(encounters.id, encounterId), visibleEncounter(doctorId, patientId)));
+		if (!found) return false;
+		const { blockers } = await prescriptionDeletionImpact(tx, doctorId, patientId, encounterId);
+		if (blockers.length > 0) return { blockedBy: blockers };
+		await undoPrescriptionOf(tx, doctorId, patientId, encounterId);
+		await tx.update(encounters).set({ deletedAt: new Date(), deletedBy: doctorId }).where(eq(encounters.id, encounterId));
 		await tx
 			.insert(auditEvents)
 			.values({ actorId: doctorId, entity: 'encounter', entityId: encounterId, action: 'delete' });

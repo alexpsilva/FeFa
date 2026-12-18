@@ -52,6 +52,41 @@
 		</dl>
 	</section>
 
+	<section class="card p-4 sm:p-6" aria-labelledby="prescription-title" data-testid="current-prescription">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h2 id="prescription-title" class="text-xl font-semibold">Prescrição atual</h2>
+			<a href={`/pacientes/${p.id}/consultas/nova#prescricao`} class="btn-secondary">Alterar prescrição</a>
+		</div>
+		{#if data.prescription.length === 0}
+			<p class="mt-3 text-sm text-slate-600">Nenhum remédio em uso registrado.</p>
+		{:else}
+			<ul class="mt-3 divide-y divide-slate-200">
+				{#each data.prescription as item (item.id)}
+					<li class="py-2.5">
+						<p class="font-medium break-words">
+							{item.medicationName}
+							{#if item.fromOtherDoctor}
+								<span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-700"
+									>outro médico{item.otherDoctorName ? `: ${item.otherDoctorName}` : ''}</span
+								>
+							{/if}
+							{#if item.endsOn}
+								<span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-normal text-amber-800"
+									>até {formatDate(item.endsOn)}</span
+								>
+							{/if}
+						</p>
+						<p class="text-sm break-words text-slate-600">
+							{item.dosage ?? 'Sem posologia registrada'}{#if item.since}<span class="text-slate-500">
+									· desde {formatDate(item.since)}</span
+								>{/if}
+						</p>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
 	<section class="space-y-3" aria-labelledby="history-title">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 id="history-title" class="text-xl font-semibold">Consultas</h2>
@@ -89,7 +124,46 @@
 								aria-label={`Editar consulta de ${formatDate(encounter.occurredOn)}`}>Editar</a
 							>
 						</div>
-						<p class="mt-2 whitespace-pre-wrap break-words text-slate-800">{encounter.note}</p>
+						{#if encounter.note}
+							<p class="mt-2 whitespace-pre-wrap break-words text-slate-800">{encounter.note}</p>
+						{/if}
+						{#if encounter.changes.started.length + encounter.changes.changed.length + encounter.changes.stopped.length > 0}
+							<ul class="mt-3 flex flex-wrap gap-1.5 text-xs" aria-label="Mudanças na prescrição" data-testid="prescription-changes">
+								{#each encounter.changes.started as item (item.id)}
+									<li class="rounded-md bg-emerald-50 px-2 py-1 text-emerald-800">
+										Iniciou {item.medicationName}{item.fromOtherDoctor ? ' (outro médico)' : ''}
+									</li>
+								{/each}
+								{#each encounter.changes.changed as change (change.to.id)}
+									<li class="rounded-md bg-sky-50 px-2 py-1 text-sky-800">
+										{change.from.medicationName === change.to.medicationName
+											? `${change.to.medicationName}: nova posologia`
+											: `${change.from.medicationName} → ${change.to.medicationName}`}
+									</li>
+								{/each}
+								{#each encounter.changes.stopped as item (item.id)}
+									<li class="rounded-md bg-red-50 px-2 py-1 text-red-800">Suspendeu {item.medicationName}</li>
+								{/each}
+							</ul>
+						{:else if encounter.after.length > 0}
+							<p class="mt-3 text-xs text-slate-500">Prescrição sem mudanças</p>
+						{/if}
+						{#if encounter.after.length > 0}
+							<details class="mt-2 text-sm">
+								<summary class="cursor-pointer font-medium text-brand-700"
+									>Ver prescrição após esta consulta ({encounter.after.length})</summary
+								>
+								<ul class="mt-2 space-y-1 rounded-lg bg-slate-50 p-3">
+									{#each encounter.after as item (item.id)}
+										<li class="break-words">
+											<span class="font-medium">{item.medicationName}</span>{#if item.dosage}<span
+													class="text-slate-600">: {item.dosage}</span
+												>{/if}{#if item.fromOtherDoctor}<span class="text-slate-500"> (outro médico)</span>{/if}
+										</li>
+									{/each}
+								</ul>
+							</details>
+						{/if}
 						{#if encounter.updatedAt.getTime() - encounter.createdAt.getTime() > 1000}
 							<p class="mt-2 text-xs text-slate-500">Editada</p>
 						{/if}

@@ -83,3 +83,25 @@ test('leaving a form with unsaved text asks first', async ({ page }) => {
 	await page.getByRole('link', { name: 'Cancelar' }).click();
 	await expect(page.getByLabel('Nome')).toHaveValue('Rascunho');
 });
+
+test('a doctor starts a medication from the catalog suggestions', async ({ page }) => {
+	await signIn(page);
+	await page.getByRole('link', { name: '+ Novo paciente' }).click();
+	await page.getByLabel('Nome').fill(uniqueName('Receita'));
+	await page.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await expect(page.getByTestId('current-prescription')).toContainText('Nenhum remédio em uso registrado.');
+
+	await page.getByRole('link', { name: 'Alterar prescrição' }).click();
+	await page.getByRole('button', { name: '+ Adicionar medicamento' }).click();
+	await page.getByLabel('Medicamento', { exact: true }).fill('dipiro');
+	await page.getByRole('option', { name: 'Dipirona 500 mg, comprimido' }).click();
+	await expect(page.getByLabel('Medicamento', { exact: true })).toHaveValue('Dipirona 500 mg, comprimido');
+	await page.getByLabel('Posologia').fill('1 comprimido se tiver dor');
+	await expectNoSidewaysScroll(page);
+	await page.getByRole('button', { name: 'Salvar consulta' }).click();
+
+	await expect(page.getByRole('status')).toContainText('Consulta registrada.');
+	await expect(page.getByTestId('current-prescription')).toContainText('Dipirona 500 mg, comprimido');
+	await expect(page.getByTestId('prescription-changes')).toContainText('Iniciou Dipirona 500 mg, comprimido');
+	await expectNoSidewaysScroll(page);
+});
