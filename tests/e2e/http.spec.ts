@@ -1,0 +1,131 @@
+// End-to-end checks of the built server through plain HTTP and HTML forms, the way a browser
+// without JavaScript would use it. They need no browser, so they run in any environment.
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { DOCTOR_A, DOCTOR_B, uniqueName } from './fixtures';
+
+async function signIn(request: APIRequestContext, email: string) {
+	const response = await request.post('/login?/dev', { form: { email, next: '/pacientes' } });
+	expect(response.url()).toMatch(/\/pacientes$/);
+	return response;
+}
+
+function hiddenValue(html: string, name: string) {
+	const match = html.match(new RegExp(`name="${name}" value="([^"]*)"`));
+	if (!match) throw new Error(`hidden field ${name} not found`);
+	return match[1];
+}
+
+test('pages need a signed-in doctor', async ({ request }) => {
+	const response = await request.get('/pacientes/novo');
+	expect(response.url()).toContain('/login?next=%2Fpacientes%2Fnovo');
+	const blocked = await request.post('/pacientes/novo', { form: { name: 'X' }, maxRedirects: 0 });
+	expect(blocked.status()).toBe(303);
+});
+
+test('an address that is not invited cannot sign in', async ({ request }) => {
+	const response = await request.post('/login?/dev', { form: { email: 'ninguem@exemplo.com' } });
+	expect(response.status()).toBe(403);
+	expect(await response.text()).toContain('não tem acesso');
+});
+
+test('cross-site form posts are refused', async ({ playwright }) => {
+	const request = await playwright.request.newContext({ extraHTTPHeaders: { origin: 'https://evil.example', accept: 'text/html' } });
+	const response = await request.post('/login?/dev', { form: { email: DOCTOR_A.email } });
+	expect(response.status()).toBe(403);
+	await request.dispose();
+});
+
+test('patient and consultation lifecycle', async ({ request }) => {
+	await signIn(request, DOCTOR_A.email);
+	const name = uniqueName();
+
+	// Create
+	let response = await request.post('/pacientes/novo', {
+		form: { name, birthDate: '1975-03-02', cpf: '', phones: '(21) 99876-5432', address: 'Rua Fictícia, 1', note: '' }
+	});
+	expect(response.ok()).toBe(true);
+	const patientUrl = new URL(response.url()).pathname;
+	expect(patientUrl).toMatch(/^\/pacientes\/[0-9a-f-]{36}$/);
+	let html = await response.text();
+	expect(html).toContain(name);
+	expect(html).toContain('Paciente cadastrado.');
+	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(response.headers()['x-frame-options']).toBe('DENY');
+
+	// Same name again: warned, not blocked
+	response = await request.post('/pacientes/novo', { form: { name, phones: '' } });
+	expect(response.status()).toBe(409);
+	expect(await response.text()).toContain('Já existe paciente com o mesmo nome ou CPF');
+	response = await request.post('/pacientes/novo', { form: { name, phones: '', confirmDuplicate: 'yes' } });
+	expect(new URL(response.url()).pathname).not.toBe(patientUrl);
+
+	// Invalid input is rejected with field messages
+	response = await request.post(`${patientUrl}/editar?/save`, {
+		form: { name: '', cpf: '111.111.111-11', phones: '12', updatedAt: '' }
+	});
+	expect(response.status()).toBe(400);
+	html = await response.text();
+	expect(html).toContain('Informe o nome');
+	expect(html).toContain('CPF inválido');
+
+	// Search
+	html = await (await request.get(`/pacientes?busca=${encodeURIComponent(name.toLowerCase())}`)).text();
+	expect(html).toContain('2 resultados');
+	html = await (await request.get('/pacientes?busca=99876')).text();
+	expect(html).toContain(name);
+
+	// Consultation: add, edit, history, stale edit, delete
+	response = await request.post(`${patientUrl}/consultas/nova`, { form: { occurredOn: '2026-05-04', note: 'Queixa fictícia.\nConduta fictícia.' } });
+	html = await response.text();
+	expect(new URL(response.url()).pathname).toBe(patientUrl);
+	expect(html).toContain('Consulta registrada.');
+	expect(html).toContain('Conduta fictícia.');
+	const encounterPath = html.match(new RegExp(`href="(${patientUrl}/consultas/[0-9a-f-]{36})"`))![1];
+
+	let page = await (await request.get(encounterPath)).text();
+	const firstVersion = hiddenValue(page, 'updatedAt');
+	response = await request.post(`${encounterPath}?/save`, { form: { occurredOn: '2026-05-04', note: 'Texto revisado.', updatedAt: firstVersion } });
+	expect(await response.text()).toContain('Texto revisado.');
+
+	page = await (await request.get(encounterPath)).text();
+	expect(page).toContain('Alterada');
+	expect(page).toContain('Conduta fictícia.');
+
+	response = await request.post(`${encounterPath}?/save`, { form: { occurredOn: '2026-05-04', note: 'Outra aba.', updatedAt: firstVersion } });
+	expect(response.status()).toBe(409);
+	expect(await response.text()).toContain('foi alterada em outra janela');
+
+	response = await request.post(`${encounterPath}?/delete`, { form: {} });
+	html = await response.text();
+	expect(html).toContain('Consulta excluída.');
+	expect(html).not.toContain('Texto revisado.');
+	expect((await request.get(encounterPath)).status()).toBe(404);
+});
+
+test("a doctor cannot open or change another doctor's patient", async ({ playwright, baseURL }) => {
+	const a = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
+	const b = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
+	await signIn(a, DOCTOR_A.email);
+	await signIn(b, DOCTOR_B.email);
+
+	const name = uniqueName('Privado');
+	const created = await a.post('/pacientes/novo', { form: { name, phones: '' } });
+	const patientUrl = new URL(created.url()).pathname;
+
+	expect((await b.get(patientUrl)).status()).toBe(404);
+	expect((await b.get(`${patientUrl}/editar`)).status()).toBe(404);
+	expect((await b.post(`${patientUrl}/consultas/nova`, { form: { occurredOn: '2026-01-01', note: 'x' } })).status()).toBe(404);
+	expect((await b.post(`${patientUrl}/editar?/delete`, { form: {} })).status()).toBe(404);
+	expect(await (await b.get(`/pacientes?busca=${encodeURIComponent(name)}`)).text()).toContain('Nenhum paciente encontrado');
+	expect((await a.get(patientUrl)).status()).toBe(200);
+
+	await a.dispose();
+	await b.dispose();
+});
+
+test('signing out ends the session', async ({ request }) => {
+	await signIn(request, DOCTOR_A.email);
+	const response = await request.post('/logout', { form: {} });
+	expect(response.url()).toContain('/login');
+	expect((await request.get('/pacientes')).url()).toContain('/login');
+});

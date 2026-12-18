@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, migracao-sveltekit]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fefa
+          POSTGRES_PASSWORD: fefa
+          POSTGRES_DB: fefa_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U fefa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: 'true'
+      TEST_DATABASE_URL: postgres://fefa:fefa@localhost:5432/fefa_test
+      # Only for the build step; tests start their own server with their own values
+      DATABASE_URL: postgres://fefa:fefa@localhost:5432/fefa_test
+      ACCESS_TOKEN_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run check
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Integration tests (real PostgreSQL)
+        run: npm run test:integration
+      - name: Install browser for interface tests
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests (HTTP, laptop and phone screens)
+        run: npm run test:e2e
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
