@@ -26,7 +26,8 @@
 		"test:unit": "vitest run --project unit",
 		"test:integration": "vitest run --project integration",
 		"test:e2e": "playwright test",
-		"test:e2e:http": "playwright test --project http"
+		"test:e2e:http": "playwright test --project http",
+		"vercel-build": "node scripts/migrate.js && vite build"
 	},
 	"dependencies": {
 		"drizzle-orm": "^0.45.4",
@@ -38,6 +39,7 @@
 	"devDependencies": {
 		"@playwright/test": "^1.66.1",
 		"@sveltejs/adapter-node": "^6.0.7",
+		"@sveltejs/adapter-vercel": "^7.0.5",
 		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",

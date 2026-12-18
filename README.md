@@ -52,4 +52,4 @@ The integration and end-to-end tests wipe the database in `TEST_DATABASE_URL`, a
 
 ## Deploying
 
-Not set up yet. The build uses `@sveltejs/adapter-node` (`npm run build`, then `npm start` with the variables from `.env.example`, `ORIGIN` set to the public address, and `npm run db:migrate` before each release). Hosting is a pending decision; see [docs/migration.md](docs/migration.md).
+Vercel with a Neon PostgreSQL database in São Paulo, with a preview address and database branch for each pull request. Setup and the owner's steps are in [docs/deploy.md](docs/deploy.md). Any other Node host also works: `npm run build`, `npm run db:migrate`, then `npm start` with the variables from `.env.example` and `ORIGIN` set to the public address.

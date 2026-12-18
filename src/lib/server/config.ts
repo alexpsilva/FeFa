@@ -32,6 +32,7 @@ export const config = {
 let pool: ReturnType<typeof connect> | undefined;
 
 export function getDb(): Db {
-	pool ??= connect(DATABASE_URL);
+	// On Vercel each function instance serves one request at a time, so a small pool is enough
+	pool ??= connect(DATABASE_URL, { max: VERCEL_ENV ? 2 : 10 });
 	return pool.db;
 }

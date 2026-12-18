@@ -8,7 +8,7 @@ Alex asked for the first stage of the migration: list patients, open and edit a 
 
 ## Decisions
 
-- **Stack.** SvelteKit 3 with Svelte 5, Vite, Tailwind CSS 4, Drizzle with postgres.js, zod for form validation, `@sveltejs/adapter-node` until hosting is chosen. Pages render on the server and every form works without JavaScript; JavaScript adds in-place saving, the unsaved-text guard and the phone list editor.
+- **Stack.** SvelteKit 3 with Svelte 5, Vite, Tailwind CSS 4, Drizzle with postgres.js, zod for form validation, `@sveltejs/adapter-vercel` on Vercel and `@sveltejs/adapter-node` everywhere else (see [deploy.md](../deploy.md)). Pages render on the server and every form works without JavaScript; JavaScript adds in-place saving, the unsaved-text guard and the phone list editor.
 - **Dates.** Encounter dates and birth dates are calendar days (`date` columns), not instants, so a late-evening encounter cannot move to the next day. "Today" (form defaults, no future dates) is computed in `America/Sao_Paulo`. Timestamps (`created_at`, `updated_at`, audit times) are stored with time zone and shown in São Paulo time. Age is derived from the birth date, never stored.
 - **Patient fields.** Only the name is required. Birth date, CPF (checked digit, stored as 11 digits), phones (a list, 8 to 15 digits each, stored as text), address and a general note are optional. The legacy app required a birth date; the new one does not, as the product brief says.
 - **Encounters.** One date and one free-text note. The patient page shows encounters newest first by default, because the latest visit is what a doctor usually needs, with a switch to oldest first for reading the history in chronological order. Text is shown in full, with line breaks kept.
@@ -24,5 +24,5 @@ Alex asked for the first stage of the migration: list patients, open and edit a 
 
 ## Open
 
-- Hosting, the production Google OAuth client, production secrets and backups: see [docs/migration.md](../migration.md).
+- The production Google OAuth client, production secrets and backups: see [deploy.md](../deploy.md).
 - Patient change history is recorded but not yet shown on screen; only encounter history is.

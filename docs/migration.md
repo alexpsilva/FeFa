@@ -15,7 +15,7 @@ Status: 2026-12-18, first stage on the `migracao-sveltekit` branch.
 
 ## Still to do before real use
 
-1. **Hosting and database.** Pending decision. The app builds for Node today; moving to another host may mean another SvelteKit adapter.
+1. **Hosting and database.** Vercel with Neon, chosen 2026-12-18. The code is ready; the account steps are in [deploy.md](deploy.md).
 2. **Google OAuth client** for each deployed address, and production secrets (`ACCESS_TOKEN_SECRET`, `DATABASE_URL`).
 3. **Legacy data import.** Not built. A one-off script would read the MySQL database (`User`, `Pacient`, `Phone`, `Appointment`) and write doctors, patients and encounters, keeping the original created and updated times. Open points: whether there is real data to import at all, how to map legacy appointment timestamps to calendar days (São Paulo time), and what to do with legacy patients' required birthdays that were placeholders.
 4. **Backups and a tested restore**, audit review and the LGPD deployment review from [0001](decisions/0001-foundation.md).
