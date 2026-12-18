@@ -1,30 +1,17 @@
-version: "3"
-
+# Optional local PostgreSQL for development and tests. Fictional data only.
+#   docker compose up -d
 services:
-  # db:
-  #   image: postgres
-  #   restart: always
-  #   volumes:
-  #     - db-data:/var/lib/postgresql/data
-  #   environment:
-  #     - POSTGRES_PASSWORD=password
-  #     - POSTGRES_USER=username
-  #     - POSTGRES_DB=fefa-db
-  #   ports:
-  #     - "5432:5432"
-  mysql:
-    image: mysql
-    restart: always
-    volumes:
-      - mysql-data:/var/lib/mysql
+  postgres:
+    image: postgres:16
     environment:
-      - MYSQL_ROOT_PASSWORD=password
-      - MYSQL_PASSWORD=password
-      - MYSQL_USER=username
-      - MYSQL_DATABASE=fefa-mysql
+      POSTGRES_USER: fefa
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: fefa
     ports:
-      - "3306:3306"
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/docker-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
 volumes:
-  # db-data:
-  mysql-data:
+  pgdata:
