@@ -11,19 +11,15 @@ const positiveInt = (name: string, fallback: number) => (value: string | undefin
 
 /** Environment variables, validated when the app starts. See .env.example. */
 export const variables = defineEnvVars({
+	// The build starts the app to analyse its routes, so these two are not required here: a
+	// build must not need production secrets. src/lib/server/config.ts checks them on first use.
 	DATABASE_URL: {
-		description: 'PostgreSQL connection string.',
-		schema: (value) => {
-			if (!value) throw new Error('DATABASE_URL is required');
-			return value;
-		}
+		description: 'PostgreSQL connection string. Required when the app serves requests.',
+		schema: optional
 	},
 	ACCESS_TOKEN_SECRET: {
-		description: 'Secret that signs access tokens. At least 32 characters.',
-		schema: (value) => {
-			if (!value || value.length < 32) throw new Error('ACCESS_TOKEN_SECRET must have at least 32 characters');
-			return value;
-		}
+		description: 'Secret that signs access tokens, at least 32 characters. Required when the app serves requests.',
+		schema: optional
 	},
 	ACCESS_TOKEN_TTL_SECONDS: {
 		description: 'Access token lifetime in seconds (default 900).',
