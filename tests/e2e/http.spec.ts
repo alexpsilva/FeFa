@@ -15,6 +15,12 @@ function hiddenValue(html: string, name: string) {
 	return match[1];
 }
 
+test('health check reaches the database', async ({ request }) => {
+	const response = await request.get('/healthz');
+	expect(response.status()).toBe(200);
+	expect(await response.json()).toEqual({ ok: true, migrations: 1 });
+});
+
 test('pages need a signed-in doctor', async ({ request }) => {
 	const response = await request.get('/pacientes/novo');
 	expect(response.url()).toContain('/login?next=%2Fpacientes%2Fnovo');

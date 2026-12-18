@@ -7,6 +7,7 @@ Status: chosen 2026-12-18 (Alex). Not live yet; the account steps below are the 
 - **App:** Vercel builds the repository with `@sveltejs/adapter-vercel` (selected automatically when the `VERCEL` variable is set) and runs it as Node 22 functions in São Paulo (`gru1`). Locally and in CI the app still builds for plain Node.
 - **Database:** Neon PostgreSQL, created from the Vercel Marketplace in the AWS São Paulo region (`sa-east-1`). The integration adds `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) to the Vercel project. The app uses the pooled address; migrations use the direct one.
 - **Migrations:** Vercel runs `npm run vercel-build`, which applies pending migrations and then builds. A failed migration stops the deploy.
+- **Health check:** `GET /healthz` answers `{"ok":true,"migrations":N}` when the app runs and reaches its database, and 503 otherwise. It shows no record data and needs no sign-in.
 - **Previews:** every push to a pull request gets its own preview address. With Neon's "Create database branch for deployment: Preview" option, each Git branch gets its own database branch (`preview/<branch>`), so a pull request's migrations never touch production.
 
 ## Owner's setup steps
