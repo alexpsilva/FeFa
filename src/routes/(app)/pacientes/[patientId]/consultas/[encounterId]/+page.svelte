@@ -1,11 +1,14 @@
 <script lang="ts">
 	import ConfirmDelete from '#lib/components/ConfirmDelete.svelte';
 	import EncounterForm from '#lib/components/EncounterForm.svelte';
+	import PrescriptionSection from '#lib/components/PrescriptionSection.svelte';
 	import { formatDate, formatDateTime } from '#lib/format.ts';
 
 	let { data, form } = $props();
 	const href = $derived(`/pacientes/${data.patient.id}`);
 	const actionLabel = { create: 'Registrada', update: 'Alterada', delete: 'Excluída', restore: 'Recuperada' } as const;
+	const d = $derived(data.deletion);
+	const hasPrescriptionChanges = $derived(d.started.length + d.changed.length + d.stopped.length > 0);
 </script>
 
 <svelte:head><title>Consulta de {formatDate(data.encounter.occurredOn)} · {data.patient.name} · FeFa</title></svelte:head>
@@ -19,12 +22,20 @@
 			<EncounterForm
 				action="?/save"
 				values={form?.values ?? data.encounter}
-				errors={form && 'errors' in form ? form.errors : {}}
+				errors={form && 'errors' in form && form.errors ? form.errors : {}}
 				submitLabel="Salvar alterações"
 				cancelHref={href}
 			>
 				{#snippet hidden()}
 					<input type="hidden" name="updatedAt" value={form && 'updatedAt' in form ? form.updatedAt : data.encounter.updatedAt} />
+				{/snippet}
+				{#snippet prescription()}
+					<PrescriptionSection
+						items={data.prescription.items}
+						values={form && 'prescription' in form && form.prescription ? form.prescription : data.prescription.values}
+						errors={form && 'errors' in form && form.errors ? form.errors : {}}
+						prescriptionError={form && 'prescriptionError' in form ? form.prescriptionError : undefined}
+					/>
 				{/snippet}
 				{#snippet before()}
 					{#if form && 'conflict' in form}
@@ -63,8 +74,31 @@
 
 	<ConfirmDelete
 		title="Excluir consulta"
-		description="A consulta deixa de aparecer no histórico do paciente. O registro fica guardado e só o suporte pode recuperá-lo."
+		description="A consulta deixa de aparecer no histórico do paciente."
 		buttonLabel="Excluir consulta"
 		confirmLabel="Sim, excluir consulta"
-	/>
+		blocked={d.blockedBy.length > 0 || !!(form && 'deleteBlocked' in form)}
+	>
+		{#snippet warning()}
+			<div role="alert" class="mt-3 rounded-lg border-2 border-red-600 bg-red-50 p-4 text-red-900" data-testid="delete-warning">
+				<p class="font-semibold">Atenção: excluir esta consulta não pode ser desfeito.</p>
+				{#if hasPrescriptionChanges}
+					<p class="mt-2 text-sm">As mudanças que ela fez na prescrição também serão desfeitas:</p>
+					<ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+						{#each d.started as name, i (i)}<li>{name} deixa de constar como iniciado</li>{/each}
+						{#each d.changed as c, i (i)}<li>{c.to} volta a ser {c.from}</li>{/each}
+						{#each d.stopped as name, i (i)}<li>{name} volta para a prescrição</li>{/each}
+					</ul>
+				{/if}
+				{#if d.blockedBy.length > 0}
+					<p class="mt-2 text-sm font-semibold">Não é possível excluir agora:</p>
+					<ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+						{#each d.blockedBy as b, i (i)}
+							<li>{b.medicationName} já foi alterado na consulta de {formatDate(b.occurredOn)}. Ajuste aquela consulta primeiro.</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		{/snippet}
+	</ConfirmDelete>
 </div>

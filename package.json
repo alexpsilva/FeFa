@@ -19,6 +19,7 @@
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
 		"db:local": "node --env-file-if-exists=.env scripts/local-db.js",
+		"catalog:migration": "node scripts/catalog-migration.js",
 		"doctor:add": "node --env-file-if-exists=.env scripts/doctor.js add",
 		"doctor:deactivate": "node --env-file-if-exists=.env scripts/doctor.js deactivate",
 		"doctor:activate": "node --env-file-if-exists=.env scripts/doctor.js activate",

@@ -2,13 +2,16 @@ import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	date,
+	foreignKey,
 	index,
 	jsonb,
 	pgTable,
 	text,
 	timestamp,
+	unique,
 	uniqueIndex,
-	uuid
+	uuid,
+	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
 
 const timestamps = {
@@ -86,7 +89,9 @@ export const patients = pgTable(
 	(t) => [
 		index('patients_doctor_name_idx').on(t.doctorId, t.nameSearch),
 		index('patients_doctor_cpf_idx').on(t.doctorId, t.cpf),
-		index('patients_name_search_trgm_idx').using('gin', sql`${t.nameSearch} gin_trgm_ops`)
+		index('patients_name_search_trgm_idx').using('gin', sql`${t.nameSearch} gin_trgm_ops`),
+		// Lets other tables require, in the database itself, that a row's doctor owns its patient.
+		unique('patients_doctor_id_id_key').on(t.doctorId, t.id)
 	]
 );
 
@@ -115,7 +120,106 @@ export const encounters = pgTable(
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
 		deletedBy: uuid('deleted_by').references(() => doctors.id)
 	},
-	(t) => [index('encounters_patient_idx').on(t.doctorId, t.patientId, t.occurredOn)]
+	(t) => [
+		index('encounters_patient_idx').on(t.doctorId, t.patientId, t.occurredOn),
+		unique('encounters_doctor_id_id_key').on(t.doctorId, t.id),
+		// The database refuses an encounter whose patient belongs to another doctor.
+		foreignKey({
+			name: 'encounters_patient_same_doctor_fk',
+			columns: [t.doctorId, t.patientId],
+			foreignColumns: [patients.doctorId, patients.id]
+		})
+	]
+);
+
+/**
+ * Medication names offered while prescribing. Rows with no doctor are the shared, read-only
+ * starting catalog (generic names, loaded by migrations); no doctor can change them. Rows with a
+ * doctor are medications that doctor registered, visible only to that doctor.
+ */
+export const medications = pgTable(
+	'medications',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		/** Null for the shared catalog; otherwise the doctor who registered it. */
+		doctorId: uuid('doctor_id').references(() => doctors.id),
+		/** As shown and printed, e.g. "Losartana potássica 50 mg, comprimido". */
+		name: text('name').notNull(),
+		/** Lowercased name without accents, for search and to avoid duplicates. */
+		nameSearch: text('name_search').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		uniqueIndex('medications_catalog_name_key').on(t.nameSearch).where(sql`${t.doctorId} is null`),
+		uniqueIndex('medications_doctor_name_key').on(t.doctorId, t.nameSearch).where(sql`${t.doctorId} is not null`),
+		index('medications_name_search_trgm_idx').using('gin', sql`${t.nameSearch} gin_trgm_ops`)
+	]
+);
+
+/**
+ * One medication in a patient's prescription, from the encounter where the doctor started it to
+ * the encounter where it was stopped (null while it is still taken). A dose change stops the item
+ * and starts a new one that points back to it with `replacesId`. The prescription at any moment
+ * is derived from these intervals; typo corrections edit an item in place and are audited.
+ */
+export const prescriptionItems = pgTable(
+	'prescription_items',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		/** Denormalised owner, so every query can filter by doctor directly. */
+		doctorId: uuid('doctor_id')
+			.notNull()
+			.references(() => doctors.id),
+		patientId: uuid('patient_id')
+			.notNull()
+			.references(() => patients.id),
+		/** The catalog or doctor medication picked, when there was one. */
+		medicationId: uuid('medication_id').references(() => medications.id),
+		/** The name as prescribed, kept even if the catalog changes later. */
+		medicationName: text('medication_name').notNull(),
+		/** How the patient takes it (posologia), free text. */
+		dosage: text('dosage'),
+		/** Optional planned last day, for time-limited treatments. Calendar day, no time zone. */
+		endsOn: date('ends_on', { mode: 'string' }),
+		/** Prescribed by another doctor (the patient already took it). */
+		fromOtherDoctor: boolean('from_other_doctor').notNull().default(false),
+		otherDoctorName: text('other_doctor_name'),
+		startedEncounterId: uuid('started_encounter_id')
+			.notNull()
+			.references(() => encounters.id),
+		stoppedEncounterId: uuid('stopped_encounter_id').references(() => encounters.id),
+		replacesId: uuid('replaces_id').references((): AnyPgColumn => prescriptionItems.id),
+		...timestamps,
+		createdBy: uuid('created_by')
+			.notNull()
+			.references(() => doctors.id),
+		updatedBy: uuid('updated_by')
+			.notNull()
+			.references(() => doctors.id),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		deletedBy: uuid('deleted_by').references(() => doctors.id)
+	},
+	(t) => [
+		index('prescription_items_patient_idx').on(t.doctorId, t.patientId),
+		index('prescription_items_started_idx').on(t.startedEncounterId),
+		index('prescription_items_stopped_idx').on(t.stoppedEncounterId),
+		// The database refuses an item whose patient or encounters belong to another doctor.
+		foreignKey({
+			name: 'prescription_items_patient_same_doctor_fk',
+			columns: [t.doctorId, t.patientId],
+			foreignColumns: [patients.doctorId, patients.id]
+		}),
+		foreignKey({
+			name: 'prescription_items_started_same_doctor_fk',
+			columns: [t.doctorId, t.startedEncounterId],
+			foreignColumns: [encounters.doctorId, encounters.id]
+		}),
+		foreignKey({
+			name: 'prescription_items_stopped_same_doctor_fk',
+			columns: [t.doctorId, t.stoppedEncounterId],
+			foreignColumns: [encounters.doctorId, encounters.id]
+		})
+	]
 );
 
 /**
@@ -129,7 +233,7 @@ export const auditEvents = pgTable(
 		actorId: uuid('actor_id')
 			.notNull()
 			.references(() => doctors.id),
-		entity: text('entity', { enum: ['patient', 'encounter'] }).notNull(),
+		entity: text('entity', { enum: ['patient', 'encounter', 'prescription_item'] }).notNull(),
 		entityId: uuid('entity_id').notNull(),
 		action: text('action', { enum: ['create', 'update', 'delete', 'restore'] }).notNull(),
 		before: jsonb('before'),
@@ -142,3 +246,5 @@ export type Doctor = typeof doctors.$inferSelect;
 export type Patient = typeof patients.$inferSelect;
 export type Encounter = typeof encounters.$inferSelect;
 export type AuditEvent = typeof auditEvents.$inferSelect;
+export type Medication = typeof medications.$inferSelect;
+export type PrescriptionItem = typeof prescriptionItems.$inferSelect;

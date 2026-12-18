@@ -1,0 +1,138 @@
+# Catálogo inicial de medicamentos do FeFa: nomes genéricos (Denominação Comum Brasileira),
+# com concentração e forma, um por linha. É a lista compartilhada, só de leitura, que todo
+# médico vê nas sugestões desde o primeiro acesso.
+#
+# Origem: medicamentos de uso comum do Componente Básico da Rename 2024 (Relação Nacional de
+# Medicamentos Essenciais). Esta primeira versão foi montada sem o arquivo oficial à mão e
+# precisa ser conferida contra a Rename. Para mudar a lista, edite este arquivo e gere uma nova
+# migração com `npm run catalog:migration` (veja docs/decisions/0003-prescription.md).
+Acetilcisteína 600 mg, granulado
+Aciclovir 200 mg, comprimido
+Aciclovir 5%, creme
+Ácido acetilsalicílico 100 mg, comprimido
+Ácido fólico 5 mg, comprimido
+Albendazol 400 mg, comprimido mastigável
+Albendazol 40 mg/mL, suspensão oral
+Alendronato de sódio 70 mg, comprimido
+Alopurinol 100 mg, comprimido
+Alopurinol 300 mg, comprimido
+Amiodarona 200 mg, comprimido
+Amitriptilina 25 mg, comprimido
+Amoxicilina 500 mg, cápsula
+Amoxicilina 50 mg/mL, pó para suspensão oral
+Amoxicilina + clavulanato de potássio 500 mg + 125 mg, comprimido
+Anlodipino 5 mg, comprimido
+Anlodipino 10 mg, comprimido
+Atenolol 50 mg, comprimido
+Azitromicina 500 mg, comprimido
+Azitromicina 40 mg/mL, pó para suspensão oral
+Beclometasona 50 mcg/dose, aerossol oral
+Beclometasona 250 mcg/dose, aerossol oral
+Benzilpenicilina benzatina 1.200.000 UI, pó para suspensão injetável
+Betametasona 0,1%, creme
+Biperideno 2 mg, comprimido
+Budesonida 32 mcg/dose, suspensão nasal
+Captopril 25 mg, comprimido
+Carbamazepina 200 mg, comprimido
+Carbamazepina 20 mg/mL, suspensão oral
+Carbonato de cálcio 1.250 mg (500 mg de cálcio), comprimido
+Carbonato de cálcio + colecalciferol 500 mg + 400 UI, comprimido
+Carbonato de lítio 300 mg, comprimido
+Carvedilol 3,125 mg, comprimido
+Carvedilol 6,25 mg, comprimido
+Carvedilol 12,5 mg, comprimido
+Carvedilol 25 mg, comprimido
+Cefalexina 500 mg, cápsula
+Cefalexina 50 mg/mL, suspensão oral
+Cetoconazol 2%, creme
+Ciprofloxacino 500 mg, comprimido
+Clonazepam 2 mg, comprimido
+Clonazepam 2,5 mg/mL, solução oral
+Clopidogrel 75 mg, comprimido
+Clorpromazina 25 mg, comprimido
+Clorpromazina 100 mg, comprimido
+Colecalciferol 1.000 UI, cápsula
+Dexametasona 4 mg, comprimido
+Dexametasona 0,1%, creme
+Dexclorfeniramina 2 mg, comprimido
+Dexclorfeniramina 0,4 mg/mL, solução oral
+Diazepam 5 mg, comprimido
+Diazepam 10 mg, comprimido
+Digoxina 0,25 mg, comprimido
+Dipirona 500 mg, comprimido
+Dipirona 500 mg/mL, solução oral
+Doxiciclina 100 mg, comprimido
+Enalapril 5 mg, comprimido
+Enalapril 10 mg, comprimido
+Enalapril 20 mg, comprimido
+Escopolamina (butilbrometo) 10 mg, comprimido
+Espironolactona 25 mg, comprimido
+Espironolactona 100 mg, comprimido
+Fenitoína 100 mg, comprimido
+Fenobarbital 100 mg, comprimido
+Fenobarbital 40 mg/mL, solução oral
+Fluconazol 150 mg, cápsula
+Fluoxetina 20 mg, cápsula
+Furosemida 40 mg, comprimido
+Glibenclamida 5 mg, comprimido
+Gliclazida 30 mg, comprimido de liberação prolongada
+Gliclazida 60 mg, comprimido de liberação prolongada
+Haloperidol 1 mg, comprimido
+Haloperidol 5 mg, comprimido
+Hidroclorotiazida 25 mg, comprimido
+Hidrocortisona 1%, creme
+Ibuprofeno 300 mg, comprimido
+Ibuprofeno 600 mg, comprimido
+Ibuprofeno 50 mg/mL, suspensão oral
+Insulina humana NPH 100 UI/mL, suspensão injetável
+Insulina humana regular 100 UI/mL, solução injetável
+Ipratrópio (brometo) 0,25 mg/mL, solução para inalação
+Isossorbida (mononitrato) 20 mg, comprimido
+Isossorbida (dinitrato) 5 mg, comprimido sublingual
+Ivermectina 6 mg, comprimido
+Levodopa + benserazida 100 mg + 25 mg, comprimido
+Levodopa + carbidopa 250 mg + 25 mg, comprimido
+Levotiroxina sódica 25 mcg, comprimido
+Levotiroxina sódica 50 mcg, comprimido
+Levotiroxina sódica 100 mcg, comprimido
+Loratadina 10 mg, comprimido
+Loratadina 1 mg/mL, xarope
+Losartana potássica 50 mg, comprimido
+Medroxiprogesterona (acetato) 150 mg/mL, suspensão injetável
+Metformina 500 mg, comprimido
+Metformina 850 mg, comprimido
+Metildopa 250 mg, comprimido
+Metoclopramida 10 mg, comprimido
+Metoclopramida 4 mg/mL, solução oral
+Metoprolol (succinato) 25 mg, comprimido de liberação prolongada
+Metoprolol (succinato) 50 mg, comprimido de liberação prolongada
+Metronidazol 250 mg, comprimido
+Metronidazol 100 mg/g, gel vaginal
+Miconazol 2%, creme
+Miconazol 2%, creme vaginal
+Nistatina 100.000 UI/mL, suspensão oral
+Nitrofurantoína 100 mg, cápsula
+Noretisterona 0,35 mg, comprimido
+Nortriptilina 25 mg, cápsula
+Omeprazol 20 mg, cápsula
+Paracetamol 500 mg, comprimido
+Paracetamol 200 mg/mL, solução oral
+Permetrina 1%, loção
+Permetrina 5%, loção
+Prednisolona 3 mg/mL, solução oral
+Prednisona 5 mg, comprimido
+Prednisona 20 mg, comprimido
+Prometazina 25 mg, comprimido
+Propranolol 10 mg, comprimido
+Propranolol 40 mg, comprimido
+Sais para reidratação oral, pó para solução oral
+Salbutamol 100 mcg/dose, aerossol oral
+Sinvastatina 10 mg, comprimido
+Sinvastatina 20 mg, comprimido
+Sinvastatina 40 mg, comprimido
+Sulfametoxazol + trimetoprima 400 mg + 80 mg, comprimido
+Sulfametoxazol + trimetoprima 40 mg/mL + 8 mg/mL, suspensão oral
+Sulfato ferroso 40 mg de ferro, comprimido
+Sulfato ferroso 25 mg/mL de ferro, solução oral
+Varfarina sódica 5 mg, comprimido
+Verapamil 80 mg, comprimido

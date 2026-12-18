@@ -1,5 +1,6 @@
 <script lang="ts">
 	import EncounterForm from '#lib/components/EncounterForm.svelte';
+	import PrescriptionSection from '#lib/components/PrescriptionSection.svelte';
 
 	let { data, form } = $props();
 	const href = $derived(`/pacientes/${data.patient.id}`);
@@ -17,7 +18,16 @@
 				errors={form?.errors ?? {}}
 				submitLabel="Salvar consulta"
 				cancelHref={href}
-			/>
+			>
+				{#snippet prescription()}
+					<PrescriptionSection
+						items={data.prescription.items}
+						values={form?.prescription ?? data.prescription.values}
+						errors={form?.errors ?? {}}
+						prescriptionError={form && 'prescriptionError' in form ? form.prescriptionError : undefined}
+					/>
+				{/snippet}
+			</EncounterForm>
 		{/key}
 	</div>
 </div>

@@ -9,6 +9,7 @@ Each doctor has a separate account and a separate set of patient records. The pr
 - [Product brief](docs/product.md): users, goals, scope, experience requirements, release criteria, and open product questions.
 - [Foundation decision](docs/decisions/0001-foundation.md): agreed application, database, and authentication direction.
 - [First SvelteKit implementation](docs/decisions/0002-first-sveltekit-implementation.md): the concrete choices made while building it (dates, tokens, change history, tests).
+- [Prescription and medication history](docs/decisions/0003-prescription.md): how medications are recorded per encounter, the shared catalog and isolation between doctors.
 - [Migration from the legacy app](docs/migration.md): what the new app covers compared with the Next.js app, and what is still open.
 - [Ideas for later](docs/ideas.md): product ideas recorded for the future, not planned work.
 
@@ -44,7 +45,7 @@ Doctor accounts are managed by the operator: `npm run doctor:add`, `npm run doct
 | --- | --- | --- |
 | `npm run check` | Svelte and TypeScript types | — |
 | `npm run test:unit` | Formatting, dates, CPF and phone rules | — |
-| `npm run test:integration` | Record rules against a real PostgreSQL: doctor isolation, soft delete, change history, edit conflicts, duplicate warnings, refresh-token rotation | `TEST_DATABASE_URL` |
+| `npm run test:integration` | Record rules against a real PostgreSQL: doctor isolation (also enforced by the database), soft delete, change history, edit conflicts, duplicate warnings, prescription history, refresh-token rotation | `TEST_DATABASE_URL` |
 | `npm run test:e2e:http` | The production build over HTTP and plain forms: sign-in, access control, the whole patient and encounter flow | `TEST_DATABASE_URL` |
 | `npm run test:e2e` | The above plus the interface in Chromium at laptop and phone sizes | `TEST_DATABASE_URL`, `npx playwright install chromium` |
 

@@ -1,15 +1,19 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
 import { setFlash } from '#lib/server/flash.ts';
-import { encounterFormValues, parseEncounterForm } from '#lib/server/forms.ts';
+import { encounterFormValues, parseEncounterWithPrescription, prescriptionFormValues } from '#lib/server/forms.ts';
+import { loadTimeline, prescriptionDeletionImpact, prescriptionFormData } from '#lib/server/prescriptions.ts';
 import {
 	getEncounter,
 	getPatient,
 	isConflict,
+	isDeletionBlocked,
+	isPrescriptionRefusal,
 	listEncounterChanges,
 	softDeleteEncounter,
 	updateEncounter
 } from '#lib/server/records.ts';
+import { todayInBrazil } from '#lib/format.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
@@ -18,7 +22,11 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const patient = await getPatient(db, doctorId, params.patientId);
 	const encounter = patient && (await getEncounter(db, doctorId, patient.id, params.encounterId));
 	if (!patient || !encounter) error(404, 'Consulta não encontrada.');
-	const changes = (await listEncounterChanges(db, doctorId, patient.id, encounter.id)) ?? [];
+	const [changes, timeline, impact] = await Promise.all([
+		listEncounterChanges(db, doctorId, patient.id, encounter.id),
+		loadTimeline(db, doctorId, patient.id),
+		prescriptionDeletionImpact(db, doctorId, patient.id, encounter.id)
+	]);
 	return {
 		patient: { id: patient.id, name: patient.name },
 		encounter: {
@@ -27,7 +35,14 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			note: encounter.note,
 			updatedAt: encounter.updatedAt.toISOString()
 		},
-		changes: changes.map((c) => ({
+		prescription: prescriptionFormData(timeline, encounter.id, todayInBrazil()),
+		deletion: {
+			started: impact.changes.started.map((i) => i.medicationName),
+			changed: impact.changes.changed.map((c) => ({ from: c.from.medicationName, to: c.to.medicationName })),
+			stopped: impact.changes.stopped.map((i) => i.medicationName),
+			blockedBy: impact.blockers
+		},
+		changes: (changes ?? []).map((c) => ({
 			at: c.at,
 			action: c.action,
 			actorName: c.actorName,
@@ -40,8 +55,9 @@ export const actions: Actions = {
 	save: async ({ request, locals, params, cookies }) => {
 		const form = await request.formData();
 		const values = encounterFormValues(form);
-		const parsed = parseEncounterForm(form);
-		if (!parsed.ok) return fail(400, { values, errors: parsed.errors });
+		const prescription = prescriptionFormValues(form);
+		const parsed = parseEncounterWithPrescription(form);
+		if (!parsed.ok) return fail(400, { values, prescription, errors: parsed.errors });
 
 		const expected = form.get('updatedAt');
 		const result = await updateEncounter(
@@ -49,21 +65,26 @@ export const actions: Actions = {
 			locals.doctorId!,
 			params.patientId,
 			params.encounterId,
-			parsed.data,
-			typeof expected === 'string' ? expected : undefined
+			parsed.encounter,
+			typeof expected === 'string' ? expected : undefined,
+			parsed.prescription
 		);
 		if (!result) error(404, 'Consulta não encontrada.');
 		if (isConflict(result)) {
-			return fail(409, { values, conflict: true, updatedAt: result.current.toISOString() });
+			return fail(409, { values, prescription, conflict: true, updatedAt: result.current.toISOString() });
+		}
+		if (isPrescriptionRefusal(result)) {
+			return fail(409, { values, prescription, errors: {}, prescriptionError: result.prescriptionError });
 		}
 		setFlash(cookies, 'Consulta salva.');
 		redirect(303, `/pacientes/${params.patientId}`);
 	},
 
 	delete: async ({ locals, params, cookies }) => {
-		const deleted = await softDeleteEncounter(getDb(), locals.doctorId!, params.patientId, params.encounterId);
-		if (!deleted) error(404, 'Consulta não encontrada.');
-		setFlash(cookies, 'Consulta excluída. Para recuperar, fale com o suporte.');
+		const result = await softDeleteEncounter(getDb(), locals.doctorId!, params.patientId, params.encounterId);
+		if (!result) error(404, 'Consulta não encontrada.');
+		if (isDeletionBlocked(result)) return fail(409, { deleteBlocked: true });
+		setFlash(cookies, 'Consulta excluída.');
 		redirect(303, `/pacientes/${params.patientId}`);
 	}
 };

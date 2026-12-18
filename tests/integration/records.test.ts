@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { auditEvents } from '../../src/lib/server/db/schema';
 import {
-	createEncounter,
 	createPatient,
 	findPossibleDuplicates,
 	getEncounter,
@@ -16,7 +15,7 @@ import {
 	updateEncounter,
 	updatePatient
 } from '../../src/lib/server/records';
-import { createDoctor, openTestDb, patientInput, truncateAll } from './helpers';
+import { createDoctor, createEncounter, openTestDb, patientInput, truncateAll } from './helpers';
 
 const { db, close } = openTestDb();
 afterAll(close);

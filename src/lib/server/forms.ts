@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { digitsOnly, isIsoDate, isValidCpf, todayInBrazil } from '#lib/format.ts';
 import type { EncounterInput, PatientInput } from './records';
+import type { ItemFields, PrescriptionInput } from './prescriptions';
 
 export type FieldErrors = Record<string, string>;
 
@@ -97,4 +98,158 @@ export function parseEncounterForm(form: FormData):
 	| { ok: false; errors: FieldErrors } {
 	const result = encounterSchema.safeParse(encounterFormValues(form));
 	return result.success ? { ok: true, data: result.data } : { ok: false, errors: toErrors(result.error) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prescription section of the encounter form
+//
+// Field names:
+//   current.<itemId>.action          keep | change | stop, for each medication the patient arrived with
+//   current.<itemId>.name, .medicationId, .dosage, .endsOn   the new dose when the action is "change"
+//   added.<n>.id                     empty for a new row, the item id for a row saved earlier
+//   added.<n>.name, .medicationId, .dosage, .endsOn, .fromOther, .otherDoctorName, .remove
+
+export type PrescriptionRowValues = {
+	name: string;
+	medicationId: string;
+	dosage: string;
+	endsOn: string;
+};
+
+export type AddedRowValues = PrescriptionRowValues & {
+	id: string;
+	fromOther: boolean;
+	otherDoctorName: string;
+	remove: boolean;
+};
+
+export type PrescriptionFormValues = {
+	current: Record<string, PrescriptionRowValues & { action: 'keep' | 'change' | 'stop' }>;
+	added: AddedRowValues[];
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function prescriptionFormValues(form: FormData): PrescriptionFormValues {
+	const current: PrescriptionFormValues['current'] = {};
+	const addedIndexes = new Set<number>();
+	for (const key of form.keys()) {
+		const c = /^current\.([0-9a-f-]{36})\.action$/i.exec(key);
+		if (c && UUID.test(c[1])) {
+			const id = c[1];
+			const action = str(form, key);
+			current[id] = {
+				action: action === 'change' || action === 'stop' ? action : 'keep',
+				name: str(form, `current.${id}.name`),
+				medicationId: str(form, `current.${id}.medicationId`),
+				dosage: str(form, `current.${id}.dosage`),
+				endsOn: str(form, `current.${id}.endsOn`)
+			};
+		}
+		const a = /^added\.(\d{1,3})\./.exec(key);
+		if (a) addedIndexes.add(Number(a[1]));
+	}
+	const added = [...addedIndexes]
+		.sort((x, y) => x - y)
+		.map((n) => ({
+			id: str(form, `added.${n}.id`),
+			name: str(form, `added.${n}.name`),
+			medicationId: str(form, `added.${n}.medicationId`),
+			dosage: str(form, `added.${n}.dosage`),
+			endsOn: str(form, `added.${n}.endsOn`),
+			fromOther: form.get(`added.${n}.fromOther`) !== null,
+			otherDoctorName: str(form, `added.${n}.otherDoctorName`),
+			remove: form.get(`added.${n}.remove`) !== null
+		}));
+	return { current, added };
+}
+
+function parseFields(
+	row: PrescriptionRowValues & { fromOther?: boolean; otherDoctorName?: string },
+	key: string,
+	encounterDay: string,
+	errors: FieldErrors
+): ItemFields | null {
+	const name = row.name.replace(/\s+/g, ' ').trim();
+	const dosage = row.dosage.trim();
+	const endsOn = row.endsOn.trim();
+	const other = (row.otherDoctorName ?? '').trim();
+	if (!name) errors[`${key}.name`] = 'Informe o medicamento.';
+	else if (name.length > 300) errors[`${key}.name`] = 'O nome do medicamento pode ter no máximo 300 caracteres.';
+	if (dosage.length > 2000) errors[`${key}.dosage`] = 'A posologia pode ter no máximo 2000 caracteres.';
+	if (other.length > 200) errors[`${key}.otherDoctorName`] = 'O nome do médico pode ter no máximo 200 caracteres.';
+	if (endsOn && !isIsoDate(endsOn)) errors[`${key}.endsOn`] = 'Data de término inválida.';
+	else if (endsOn && isIsoDate(encounterDay) && endsOn < encounterDay) {
+		errors[`${key}.endsOn`] = 'O término não pode ser antes da data da consulta.';
+	}
+	if (errors[`${key}.name`] || errors[`${key}.dosage`] || errors[`${key}.endsOn`] || errors[`${key}.otherDoctorName`]) {
+		return null;
+	}
+	return {
+		medicationName: name,
+		medicationId: UUID.test(row.medicationId) ? row.medicationId : null,
+		dosage: dosage || null,
+		endsOn: endsOn || null,
+		fromOtherDoctor: row.fromOther ?? false,
+		otherDoctorName: other || null
+	};
+}
+
+export function parsePrescriptionForm(
+	values: PrescriptionFormValues,
+	encounterDay: string
+): { ok: true; data: PrescriptionInput; hasChanges: boolean } | { ok: false; errors: FieldErrors } {
+	const errors: FieldErrors = {};
+	const data: PrescriptionInput = { current: [], added: [] };
+	for (const [itemId, row] of Object.entries(values.current)) {
+		const replacement = row.action === 'change' ? parseFields(row, `current.${itemId}`, encounterDay, errors) : null;
+		data.current.push({ itemId, action: row.action, replacement });
+	}
+	values.added.forEach((row, n) => {
+		const id = UUID.test(row.id) ? row.id : null;
+		const blank = !row.name.trim() && !row.dosage.trim() && !row.endsOn.trim() && !row.otherDoctorName.trim();
+		if (!id && (row.remove || blank)) return;
+		if (id && row.remove) {
+			data.added.push({ itemId: id, remove: true, fields: emptyFields });
+			return;
+		}
+		const fields = parseFields(row, `added.${n}`, encounterDay, errors);
+		if (fields) data.added.push({ itemId: id, remove: false, fields });
+	});
+	if (Object.keys(errors).length) return { ok: false, errors };
+	const hasChanges = data.current.some((r) => r.action !== 'keep') || data.added.some((r) => !r.remove);
+	return { ok: true, data, hasChanges };
+}
+
+const emptyFields: ItemFields = {
+	medicationName: '',
+	medicationId: null,
+	dosage: null,
+	endsOn: null,
+	fromOtherDoctor: false,
+	otherDoctorName: null
+};
+
+/**
+ * Parses the whole encounter form: date, note and prescription. The note may be empty when the
+ * encounter changes the prescription.
+ */
+export function parseEncounterWithPrescription(form: FormData):
+	| { ok: true; encounter: EncounterInput; prescription: PrescriptionInput }
+	| { ok: false; errors: FieldErrors } {
+	const values = encounterFormValues(form);
+	const prescription = parsePrescriptionForm(prescriptionFormValues(form), values.occurredOn.trim());
+	const errors: FieldErrors = prescription.ok ? {} : { ...prescription.errors };
+	const dateResult = encounterSchema.shape.occurredOn.safeParse(values.occurredOn);
+	if (!dateResult.success) errors.occurredOn = dateResult.error.issues[0].message;
+	if (values.note.length > 100000) errors.note = 'O texto da consulta é longo demais.';
+	else if (!values.note.trim() && !(prescription.ok && prescription.hasChanges)) {
+		errors.note = 'Escreva o conteúdo da consulta ou altere a prescrição.';
+	}
+	if (Object.keys(errors).length || !prescription.ok) return { ok: false, errors };
+	return {
+		ok: true,
+		encounter: { occurredOn: values.occurredOn.trim(), note: values.note.trim() ? values.note : '' },
+		prescription: prescription.data
+	};
 }
