@@ -10,15 +10,17 @@ FeFa is intended for doctors practicing in Brazil. The first interface is in Bra
 
 ## Users and ownership
 
-- **Doctor:** The primary and only clinical user for the first release. Doctors are manually invited, and multiple doctors are supported from launch. Each has an account and owns a private set of patient records.
-- **Operator:** The product owner manually manages doctor invitations, access removal, account recovery, and restoration of soft-deleted records. This role does not imply permission to read clinical content.
+- **Users and profiles:** Everyone who signs in is a user ("usuário") with a profile. The first release has two profiles, doctor and admin; others (for example receptionist) may come later.
+- **Doctor:** The primary and only clinical user for the first release. Doctors are added by an admin, and multiple doctors are supported from launch. Each has an account and owns a private set of patient records.
+- **Admin:** Manages user accounts on the Usuários screen (adds doctors, edits name and email, deactivates and reactivates access) and owns no patients. Admins are added only directly in the database. An admin may read a doctor's records only in the read-only "Ver como" mode, where nothing can be saved and every page opened is recorded ([decision 0004](decisions/0004-users-admin.md)).
+- **Operator:** The product owner handles, outside the app, adding admins, account recovery and restoration of soft-deleted records.
 - **Patient:** The subject of a record, not an application user in the first release.
 - The same person may appear in separate doctors' private patient lists. No cross-doctor search, sharing, or clinic workspace is planned for the first release.
-- Administrative or support access to clinical data is not assumed. Any such capability would need an explicit product and privacy decision.
+- Admin access to clinical data is limited to the read-only, recorded "Ver como" mode (decided 2026-12-19, [decision 0004](decisions/0004-users-admin.md)). Any other access by admins or support needs a new product and privacy decision.
 
 ## First-release scope
 
-1. A manually invited doctor signs in with Google and can access only their own records. MFA is required as an account-use policy, but FeFa accepts Google Sign-In as currently implemented and does not itself verify that Google used a second factor. The operator can add or deactivate a doctor's access. Deactivation retains the doctor account and leaves all patient and encounter records untouched.
+1. A doctor added by an admin signs in with Google and can access only their own records. MFA is required as an account-use policy, but FeFa accepts Google Sign-In as currently implemented and does not itself verify that Google used a second factor. An admin can add or deactivate a doctor's access on the Usuários screen; deactivation takes effect on the next request. Deactivation retains the doctor account and leaves all patient and encounter records untouched.
 2. A doctor can create a patient record, find patients in their own list, open a patient's record, and correct patient details. Only a patient name is required at creation. CPF, date of birth, address, and a general patient note are optional fields.
 3. Before patient creation, the interface warns about existing records with the same name and/or CPF in that doctor's list. A warning never blocks creation. Names and CPFs are not uniqueness constraints; the interface must help doctors distinguish records with the same name.
 4. A doctor can add a dated clinical encounter with one free-text note to a patient, review the patient's encounters in chronological order, and correct an encounter with an attributable change history.

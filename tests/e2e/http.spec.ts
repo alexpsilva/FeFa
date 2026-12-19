@@ -1,13 +1,7 @@
 // End-to-end checks of the built server through plain HTTP and HTML forms, the way a browser
 // without JavaScript would use it. They need no browser, so they run in any environment.
-import { expect, test, type APIRequestContext } from '@playwright/test';
 import { DOCTOR_A, DOCTOR_B, uniqueName } from './fixtures';
-
-async function signIn(request: APIRequestContext, email: string) {
-	const response = await request.post('/login?/dev', { form: { email, next: '/pacientes' } });
-	expect(response.url()).toMatch(/\/pacientes$/);
-	return response;
-}
+import { expect, test } from './session';
 
 function hiddenValue(html: string, name: string) {
 	const match = html.match(new RegExp(`name="${name}" value="([^"]*)"`));
@@ -18,7 +12,7 @@ function hiddenValue(html: string, name: string) {
 test('health check reaches the database', async ({ request }) => {
 	const response = await request.get('/healthz');
 	expect(response.status()).toBe(200);
-	expect(await response.json()).toEqual({ ok: true, migrations: 3 });
+	expect(await response.json()).toEqual({ ok: true, migrations: 4 });
 });
 
 test('pages need a signed-in doctor', async ({ request }) => {
@@ -28,21 +22,26 @@ test('pages need a signed-in doctor', async ({ request }) => {
 	expect(blocked.status()).toBe(303);
 });
 
-test('an address that is not invited cannot sign in', async ({ request }) => {
-	const response = await request.post('/login?/dev', { form: { email: 'ninguem@exemplo.com' } });
-	expect(response.status()).toBe(403);
-	expect(await response.text()).toContain('não tem acesso');
+test('Google is the only way to sign in', async ({ request }) => {
+	// The old sign-in without Google is gone from the app, also in test builds
+	const response = await request.post('/login?/dev', { form: { email: DOCTOR_A.email } });
+	expect(response.status()).toBe(404);
+	expect(response.headers()['set-cookie'] ?? '').not.toContain('fefa_access');
+	expect(await (await request.get('/login')).text()).not.toContain('Entrar sem Google');
+	// Without a Google client configured, a Google sign-in cannot succeed either
+	const google = await request.post('/login?/google', { form: { credential: 'forged' } });
+	expect(google.status()).toBe(401);
 });
 
 test('cross-site form posts are refused', async ({ playwright }) => {
 	const request = await playwright.request.newContext({ extraHTTPHeaders: { origin: 'https://evil.example', accept: 'text/html' } });
-	const response = await request.post('/login?/dev', { form: { email: DOCTOR_A.email } });
+	const response = await request.post('/login?/google', { form: { credential: 'x' } });
 	expect(response.status()).toBe(403);
 	await request.dispose();
 });
 
-test('patient and consultation lifecycle', async ({ request }) => {
-	await signIn(request, DOCTOR_A.email);
+test('patient and consultation lifecycle', async ({ signIn }) => {
+	const request = await signIn(DOCTOR_A.email);
 	const name = uniqueName();
 
 	// Create
@@ -108,11 +107,9 @@ test('patient and consultation lifecycle', async ({ request }) => {
 	expect((await request.get(encounterPath)).status()).toBe(404);
 });
 
-test("a doctor cannot open or change another doctor's patient", async ({ playwright, baseURL }) => {
-	const a = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
-	const b = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
-	await signIn(a, DOCTOR_A.email);
-	await signIn(b, DOCTOR_B.email);
+test("a doctor cannot open or change another doctor's patient", async ({ signIn }) => {
+	const a = await signIn(DOCTOR_A.email);
+	const b = await signIn(DOCTOR_B.email);
 
 	const name = uniqueName('Privado');
 	const created = await a.post('/pacientes/novo', { form: { name, phones: '' } });
@@ -125,12 +122,10 @@ test("a doctor cannot open or change another doctor's patient", async ({ playwri
 	expect(await (await b.get(`/pacientes?busca=${encodeURIComponent(name)}`)).text()).toContain('Nenhum paciente encontrado');
 	expect((await a.get(patientUrl)).status()).toBe(200);
 
-	await a.dispose();
-	await b.dispose();
 });
 
-test('signing out ends the session', async ({ request }) => {
-	await signIn(request, DOCTOR_A.email);
+test('signing out ends the session', async ({ signIn }) => {
+	const request = await signIn(DOCTOR_A.email);
 	const response = await request.post('/logout', { form: {} });
 	expect(response.url()).toContain('/login');
 	expect((await request.get('/pacientes')).url()).toContain('/login');
@@ -140,8 +135,8 @@ function currentItemIds(html: string) {
 	return [...html.matchAll(/name="current\.([0-9a-f-]{36})\.action"/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i);
 }
 
-test('prescription: start, stop and change medications through encounters', async ({ request }) => {
-	await signIn(request, DOCTOR_A.email);
+test('prescription: start, stop and change medications through encounters', async ({ signIn }) => {
+	const request = await signIn(DOCTOR_A.email);
 	const created = await request.post('/pacientes/novo', { form: { name: uniqueName('Prescrição'), phones: '' } });
 	const patientUrl = new URL(created.url()).pathname;
 	expect(await created.text()).toContain('Nenhum remédio em uso registrado.');
@@ -212,11 +207,9 @@ test('prescription: start, stop and change medications through encounters', asyn
 	expect(after).toContain('Remédio Fictício 10 mg');
 });
 
-test("a doctor cannot see or use another doctor's medications or prescription", async ({ playwright, baseURL }) => {
-	const a = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
-	const b = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' } });
-	await signIn(a, DOCTOR_A.email);
-	await signIn(b, DOCTOR_B.email);
+test("a doctor cannot see or use another doctor's medications or prescription", async ({ signIn }) => {
+	const a = await signIn(DOCTOR_A.email);
+	const b = await signIn(DOCTOR_B.email);
 
 	const secretName = `Remédio Sigiloso ${Math.random().toString(36).slice(2, 8)}`;
 	const patientA = new URL((await a.post('/pacientes/novo', { form: { name: uniqueName('Sigilo'), phones: '' } })).url()).pathname;
@@ -258,6 +251,4 @@ test("a doctor cannot see or use another doctor's medications or prescription", 
 	html = await (await a.get(patientA)).text();
 	expect(html.slice(html.indexOf('data-testid="current-prescription"'), html.indexOf('id="history-title"'))).toContain(secretName);
 
-	await a.dispose();
-	await b.dispose();
 });

@@ -4,7 +4,7 @@
 import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { digitsOnly, normalizeName } from '#lib/format.ts';
 import type { Db } from './db';
-import { auditEvents, doctors, encounters, patients, type Encounter, type Patient } from './db/schema';
+import { auditEvents, encounters, patients, users, type Encounter, type Patient } from './db/schema';
 import {
 	applyPrescription,
 	checkPrescriptionOrder,
@@ -412,10 +412,10 @@ export async function listEncounterChanges(db: Db, doctorId: string, patientId: 
 			at: auditEvents.at,
 			action: auditEvents.action,
 			before: auditEvents.before,
-			actorName: doctors.name
+			actorName: users.name
 		})
 		.from(auditEvents)
-		.innerJoin(doctors, eq(doctors.id, auditEvents.actorId))
+		.innerJoin(users, eq(users.id, auditEvents.actorId))
 		.where(and(eq(auditEvents.entity, 'encounter'), eq(auditEvents.entityId, encounterId)))
 		.orderBy(desc(auditEvents.at));
 }

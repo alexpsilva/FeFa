@@ -2,16 +2,19 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
 import type { Db } from '../db';
-import { doctors, refreshTokens } from '../db/schema';
+import { refreshTokens, users } from '../db/schema';
 
 const ISSUER = 'fefa';
 const AUDIENCE = 'fefa';
 
-/** Short-lived access token. Holds only the doctor's id and validity claims. */
-export async function signAccessToken(doctorId: string, secret: Uint8Array, ttlSeconds: number) {
+/**
+ * Short-lived access token. Holds only the user's id and validity claims: the profile and whether
+ * the account is active are always read from the database, never from the token.
+ */
+export async function signAccessToken(userId: string, secret: Uint8Array, ttlSeconds: number) {
 	return new SignJWT({})
 		.setProtectedHeader({ alg: 'HS256' })
-		.setSubject(doctorId)
+		.setSubject(userId)
 		.setIssuer(ISSUER)
 		.setAudience(AUDIENCE)
 		.setIssuedAt()
@@ -19,7 +22,7 @@ export async function signAccessToken(doctorId: string, secret: Uint8Array, ttlS
 		.sign(secret);
 }
 
-/** Returns the doctor id of a valid, unexpired access token, or null. */
+/** Returns the user id of a valid, unexpired access token, or null. */
 export async function verifyAccessToken(token: string, secret: Uint8Array): Promise<string | null> {
 	try {
 		const { payload } = await jwtVerify(token, secret, {
@@ -45,13 +48,13 @@ const ROTATION_GRACE_MS = 30_000;
 
 export async function issueRefreshToken(
 	db: Db,
-	doctorId: string,
+	userId: string,
 	ttlDays: number,
 	familyId: string = randomUUID()
 ): Promise<string> {
 	const token = randomBytes(32).toString('base64url');
 	await db.insert(refreshTokens).values({
-		doctorId,
+		userId,
 		familyId,
 		tokenHash: hashToken(token),
 		expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000)
@@ -60,8 +63,8 @@ export async function issueRefreshToken(
 }
 
 export type RotationResult =
-	| { kind: 'rotated'; doctorId: string; token: string }
-	| { kind: 'grace'; doctorId: string }
+	| { kind: 'rotated'; userId: string; token: string }
+	| { kind: 'grace'; userId: string }
 	| { kind: 'invalid' };
 
 /**
@@ -73,15 +76,15 @@ export async function rotateRefreshToken(db: Db, token: string, ttlDays: number)
 		const [row] = await tx
 			.select({
 				id: refreshTokens.id,
-				doctorId: refreshTokens.doctorId,
+				userId: refreshTokens.userId,
 				familyId: refreshTokens.familyId,
 				expiresAt: refreshTokens.expiresAt,
 				rotatedAt: refreshTokens.rotatedAt,
 				revokedAt: refreshTokens.revokedAt,
-				active: doctors.active
+				active: users.active
 			})
 			.from(refreshTokens)
-			.innerJoin(doctors, eq(doctors.id, refreshTokens.doctorId))
+			.innerJoin(users, eq(users.id, refreshTokens.userId))
 			.where(eq(refreshTokens.tokenHash, hashToken(token)))
 			.for('update', { of: refreshTokens });
 
@@ -91,7 +94,7 @@ export async function rotateRefreshToken(db: Db, token: string, ttlDays: number)
 
 		if (row.rotatedAt) {
 			if (Date.now() - row.rotatedAt.getTime() <= ROTATION_GRACE_MS) {
-				return { kind: 'grace', doctorId: row.doctorId } as const;
+				return { kind: 'grace', userId: row.userId } as const;
 			}
 			await tx
 				.update(refreshTokens)
@@ -103,12 +106,12 @@ export async function rotateRefreshToken(db: Db, token: string, ttlDays: number)
 		await tx.update(refreshTokens).set({ rotatedAt: new Date() }).where(eq(refreshTokens.id, row.id));
 		const next = randomBytes(32).toString('base64url');
 		await tx.insert(refreshTokens).values({
-			doctorId: row.doctorId,
+			userId: row.userId,
 			familyId: row.familyId,
 			tokenHash: hashToken(next),
 			expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000)
 		});
-		return { kind: 'rotated', doctorId: row.doctorId, token: next } as const;
+		return { kind: 'rotated', userId: row.userId, token: next } as const;
 	});
 }
 
@@ -123,4 +126,12 @@ export async function revokeRefreshToken(db: Db, token: string): Promise<void> {
 		.update(refreshTokens)
 		.set({ revokedAt: new Date() })
 		.where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
+}
+
+/** Ends every open session of a user, for example when an admin deactivates the account. */
+export async function revokeAllRefreshTokens(db: Pick<Db, 'update'>, userId: string): Promise<void> {
+	await db
+		.update(refreshTokens)
+		.set({ revokedAt: new Date() })
+		.where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
 }

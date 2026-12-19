@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
 	boolean,
+	check,
 	date,
 	foreignKey,
 	index,
@@ -19,18 +20,30 @@ const timestamps = {
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 };
 
-/** A doctor account. Doctors are invited manually by the operator (see scripts/doctor.js). */
-export const doctors = pgTable(
-	'doctors',
+/** The profiles a user can have. Only doctors own patient records. */
+export const USER_ROLES = ['admin', 'doctor'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+/**
+ * A user account. Doctors are added by an admin on the Usuários screen; admins are added only
+ * directly in the database. An admin owns no patient records and may only read a doctor's
+ * records through the read-only "Ver como" mode.
+ */
+export const users = pgTable(
+	'users',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
 		name: text('name').notNull(),
 		/** Stored lowercased; matched against the verified Google account email. */
 		email: text('email').notNull(),
+		role: text('role', { enum: USER_ROLES }).notNull().default('doctor'),
 		active: boolean('active').notNull().default(true),
 		...timestamps
 	},
-	(t) => [uniqueIndex('doctors_email_key').on(t.email)]
+	(t) => [
+		uniqueIndex('users_email_key').on(t.email),
+		check('users_role_check', sql`${t.role} in ('admin', 'doctor')`)
+	]
 );
 
 /**
@@ -42,9 +55,9 @@ export const refreshTokens = pgTable(
 	'refresh_tokens',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		doctorId: uuid('doctor_id')
+		userId: uuid('user_id')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		familyId: uuid('family_id').notNull(),
 		tokenHash: text('token_hash').notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -54,7 +67,7 @@ export const refreshTokens = pgTable(
 	},
 	(t) => [
 		uniqueIndex('refresh_tokens_token_hash_key').on(t.tokenHash),
-		index('refresh_tokens_doctor_idx').on(t.doctorId),
+		index('refresh_tokens_user_idx').on(t.userId),
 		index('refresh_tokens_family_idx').on(t.familyId)
 	]
 );
@@ -65,7 +78,7 @@ export const patients = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		doctorId: uuid('doctor_id')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		name: text('name').notNull(),
 		/** Lowercased name without accents, used for search and duplicate warnings. */
 		nameSearch: text('name_search').notNull(),
@@ -79,12 +92,12 @@ export const patients = pgTable(
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		updatedBy: uuid('updated_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
-		deletedBy: uuid('deleted_by').references(() => doctors.id)
+		deletedBy: uuid('deleted_by').references(() => users.id)
 	},
 	(t) => [
 		index('patients_doctor_name_idx').on(t.doctorId, t.nameSearch),
@@ -103,7 +116,7 @@ export const encounters = pgTable(
 		/** Denormalised owner, so every query can filter by doctor directly. */
 		doctorId: uuid('doctor_id')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		patientId: uuid('patient_id')
 			.notNull()
 			.references(() => patients.id),
@@ -113,12 +126,12 @@ export const encounters = pgTable(
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		updatedBy: uuid('updated_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
-		deletedBy: uuid('deleted_by').references(() => doctors.id)
+		deletedBy: uuid('deleted_by').references(() => users.id)
 	},
 	(t) => [
 		index('encounters_patient_idx').on(t.doctorId, t.patientId, t.occurredOn),
@@ -142,7 +155,7 @@ export const medications = pgTable(
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
 		/** Null for the shared catalog; otherwise the doctor who registered it. */
-		doctorId: uuid('doctor_id').references(() => doctors.id),
+		doctorId: uuid('doctor_id').references(() => users.id),
 		/** As shown and printed, e.g. "Losartana potássica 50 mg, comprimido". */
 		name: text('name').notNull(),
 		/** Lowercased name without accents, for search and to avoid duplicates. */
@@ -169,7 +182,7 @@ export const prescriptionItems = pgTable(
 		/** Denormalised owner, so every query can filter by doctor directly. */
 		doctorId: uuid('doctor_id')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		patientId: uuid('patient_id')
 			.notNull()
 			.references(() => patients.id),
@@ -192,12 +205,12 @@ export const prescriptionItems = pgTable(
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		updatedBy: uuid('updated_by')
 			.notNull()
-			.references(() => doctors.id),
+			.references(() => users.id),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
-		deletedBy: uuid('deleted_by').references(() => doctors.id)
+		deletedBy: uuid('deleted_by').references(() => users.id)
 	},
 	(t) => [
 		index('prescription_items_patient_idx').on(t.doctorId, t.patientId),
@@ -223,7 +236,8 @@ export const prescriptionItems = pgTable(
 );
 
 /**
- * Append-only record of who created, changed or soft-deleted a clinical record and when.
+ * Append-only record of who created, changed or soft-deleted a clinical record or a user account,
+ * and when.
  * `before` holds the previous values of a changed record, so corrections keep their history.
  */
 export const auditEvents = pgTable(
@@ -232,17 +246,38 @@ export const auditEvents = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		actorId: uuid('actor_id')
 			.notNull()
-			.references(() => doctors.id),
-		entity: text('entity', { enum: ['patient', 'encounter', 'prescription_item'] }).notNull(),
+			.references(() => users.id),
+		entity: text('entity', { enum: ['patient', 'encounter', 'prescription_item', 'user'] }).notNull(),
 		entityId: uuid('entity_id').notNull(),
-		action: text('action', { enum: ['create', 'update', 'delete', 'restore'] }).notNull(),
+		action: text('action', { enum: ['create', 'update', 'delete', 'restore', 'activate', 'deactivate'] }).notNull(),
 		before: jsonb('before'),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [index('audit_events_entity_idx').on(t.entity, t.entityId, t.at)]
 );
 
-export type Doctor = typeof doctors.$inferSelect;
+/**
+ * Every page an admin opened in the read-only "Ver como" mode: which admin, whose records and
+ * which address, so access to clinical data by an admin is always on record.
+ */
+export const adminAccessEvents = pgTable(
+	'admin_access_events',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		adminId: uuid('admin_id')
+			.notNull()
+			.references(() => users.id),
+		/** The doctor whose records were shown. */
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id),
+		path: text('path').notNull(),
+		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('admin_access_events_user_idx').on(t.userId, t.at)]
+);
+
+export type User = typeof users.$inferSelect;
 export type Patient = typeof patients.$inferSelect;
 export type Encounter = typeof encounters.$inferSelect;
 export type AuditEvent = typeof auditEvents.$inferSelect;

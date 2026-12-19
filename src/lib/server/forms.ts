@@ -253,3 +253,28 @@ export function parseEncounterWithPrescription(form: FormData):
 		prescription: prescription.data
 	};
 }
+
+// ---------------------------------------------------------------------------------------------
+// User account form (Usuários screen)
+
+const userSchema = z.object({
+	name: z.string().trim().min(1, 'Informe o nome.').max(200, 'O nome pode ter no máximo 200 caracteres.'),
+	email: z
+		.string()
+		.trim()
+		.toLowerCase()
+		.min(1, 'Informe o e-mail da conta Google.')
+		.max(320, 'E-mail longo demais.')
+		.pipe(z.email('E-mail inválido.'))
+});
+
+export function userFormValues(form: FormData) {
+	return { name: str(form, 'name'), email: str(form, 'email') };
+}
+
+export function parseUserForm(form: FormData):
+	| { ok: true; data: { name: string; email: string } }
+	| { ok: false; errors: FieldErrors } {
+	const result = userSchema.safeParse(userFormValues(form));
+	return result.success ? { ok: true, data: result.data } : { ok: false, errors: toErrors(result.error) };
+}

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, isNotNull } from 'drizzle-orm';
-import { doctors, refreshTokens } from '../../src/lib/server/db/schema';
+import { refreshTokens, users } from '../../src/lib/server/db/schema';
 import {
 	issueRefreshToken,
 	revokeRefreshToken,
@@ -17,7 +17,7 @@ beforeEach(() => truncateAll(db));
 const secret = new TextEncoder().encode('integration-test-secret-integration-test-secret');
 
 describe('access tokens', () => {
-	it('round-trips the doctor id and rejects a wrong secret or an expired token', async () => {
+	it('round-trips the user id and rejects a wrong secret or an expired token', async () => {
 		const token = await signAccessToken('doctor-id', secret, 60);
 		expect(await verifyAccessToken(token, secret)).toBe('doctor-id');
 		expect(await verifyAccessToken(token, new TextEncoder().encode('another-secret-another-secret-another'))).toBeNull();
@@ -31,8 +31,8 @@ describe('refresh tokens', () => {
 		const doctor = await createDoctor(db);
 		const first = await issueRefreshToken(db, doctor.id, 30);
 		const rotated = await rotateRefreshToken(db, first, 30);
-		expect(rotated).toMatchObject({ kind: 'rotated', doctorId: doctor.id });
-		expect(await rotateRefreshToken(db, first, 30)).toEqual({ kind: 'grace', doctorId: doctor.id });
+		expect(rotated).toMatchObject({ kind: 'rotated', userId: doctor.id });
+		expect(await rotateRefreshToken(db, first, 30)).toEqual({ kind: 'grace', userId: doctor.id });
 
 		const rows = await db.select().from(refreshTokens);
 		expect(rows).toHaveLength(2);
@@ -52,7 +52,7 @@ describe('refresh tokens', () => {
 		expect(await rotateRefreshToken(db, rotated.token, 30)).toEqual({ kind: 'invalid' });
 	});
 
-	it('rejects expired tokens, revoked tokens and inactive doctors', async () => {
+	it('rejects expired tokens, revoked tokens and inactive accounts', async () => {
 		const doctor = await createDoctor(db);
 		const expired = await issueRefreshToken(db, doctor.id, -1);
 		expect(await rotateRefreshToken(db, expired, 30)).toEqual({ kind: 'invalid' });
@@ -62,7 +62,7 @@ describe('refresh tokens', () => {
 		expect(await rotateRefreshToken(db, signedOut, 30)).toEqual({ kind: 'invalid' });
 
 		const active = await issueRefreshToken(db, doctor.id, 30);
-		await db.update(doctors).set({ active: false }).where(eq(doctors.id, doctor.id));
+		await db.update(users).set({ active: false }).where(eq(users.id, doctor.id));
 		expect(await rotateRefreshToken(db, active, 30)).toEqual({ kind: 'invalid' });
 		expect(await rotateRefreshToken(db, 'unknown', 30)).toEqual({ kind: 'invalid' });
 	});

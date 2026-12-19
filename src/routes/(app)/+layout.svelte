@@ -4,15 +4,26 @@
 	let { data, children } = $props();
 </script>
 
-<div class="flex min-h-dvh flex-col">
+<!-- In "Ver como" nothing is preloaded on hover, so the access record lists only pages the admin opened -->
+<div class="flex min-h-dvh flex-col" data-sveltekit-preload-data={data.viewAs ? 'off' : 'hover'}>
+	{#if data.viewAs}
+		<div class="border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900" data-testid="view-as-banner">
+			<div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-3 gap-y-1">
+				<span>Vendo como <strong>{data.viewAs.name}</strong> · somente leitura</span>
+				<a class="font-medium underline" href={`/usuarios/${data.viewAs.id}`} target="_top">Voltar ao cadastro</a>
+			</div>
+		</div>
+	{/if}
 	<header class="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur pt-[env(safe-area-inset-top)]">
 		<div class="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4">
 			<a href="/pacientes" class="text-xl font-bold tracking-tight text-brand-700">FeFa</a>
 			<div class="flex min-w-0 items-center gap-3">
 				<span class="hidden truncate text-sm text-slate-600 sm:inline" title={data.doctor.email}>{data.doctor.name}</span>
-				<form method="POST" action="/logout">
-					<button class="btn-secondary min-h-9 px-3 py-1" type="submit">Sair</button>
-				</form>
+				{#if !data.viewAs}
+					<form method="POST" action="/logout">
+						<button class="btn-secondary min-h-9 px-3 py-1" type="submit">Sair</button>
+					</form>
+				{/if}
 			</div>
 		</div>
 	</header>

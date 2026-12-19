@@ -2,7 +2,7 @@
 // signed-in doctor's id and only reads or changes that doctor's data. The shared catalog (rows
 // with no doctor) is read-only; medications a doctor registers are visible to that doctor only.
 // The database enforces the same boundary (see drizzle/0001_prescription.sql).
-import { and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { normalizeName } from '#lib/format.ts';
 import {
 	changesAt,
@@ -15,7 +15,15 @@ import {
 } from '#lib/prescription.ts';
 import type { Db } from './db';
 import type { PrescriptionFormValues } from './forms';
-import { auditEvents, encounters, medications, patients, prescriptionItems, type PrescriptionItem } from './db/schema';
+import {
+	auditEvents,
+	encounters,
+	medications,
+	patients,
+	prescriptionItems,
+	users,
+	type PrescriptionItem
+} from './db/schema';
 
 /** Either the main connection or a transaction. */
 type Tx = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -55,15 +63,25 @@ const usableMedication = (doctorId: string) => or(isNull(medications.doctorId), 
 // ---------------------------------------------------------------------------------------------
 // Medication catalog
 
-/** Suggestions for the medication field: names that start with the text first. */
+/**
+ * Suggestions for the medication field: names that start with the text first. The same query
+ * checks that the account is an active doctor, so this read needs no separate account lookup
+ * (see hooks.server.ts): a deactivated account gets no suggestions.
+ */
 export async function searchMedications(db: Db, doctorId: string, query: string) {
 	const q = normalizeName(query);
 	if (!q) return [];
 	const pattern = `%${escapeLike(q)}%`;
+	const activeDoctor = exists(
+		db
+			.select({ one: sql`1` })
+			.from(users)
+			.where(and(eq(users.id, doctorId), eq(users.role, 'doctor'), eq(users.active, true)))
+	);
 	return db
 		.select({ id: medications.id, name: medications.name })
 		.from(medications)
-		.where(and(usableMedication(doctorId), ilike(medications.nameSearch, pattern)))
+		.where(and(activeDoctor, usableMedication(doctorId), ilike(medications.nameSearch, pattern)))
 		.orderBy(
 			sql`case when ${medications.nameSearch} like ${`${escapeLike(q)}%`} then 0 else 1 end`,
 			asc(medications.nameSearch)
