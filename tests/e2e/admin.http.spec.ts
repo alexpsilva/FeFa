@@ -178,7 +178,10 @@ test('"Ver como": the admin sees exactly the doctor’s records, cannot write, a
 
 test('outside "Ver como" every page says it must not be shown in a frame', async ({ signIn }) => {
 	const doctor = await signIn(DOCTOR_A.email);
-	expect((await doctor.get('/pacientes')).headers()['x-frame-options']).toBe('DENY');
+	const page = await doctor.get('/pacientes');
+	expect(page.headers()['x-frame-options']).toBe('DENY');
+	// Browsers send "Origin: null" on plain form posts under "no-referrer", which SvelteKit refuses
+	expect(page.headers()['referrer-policy']).toBe('same-origin');
 	const admin = await signIn(ADMIN.email);
 	expect((await admin.get('/usuarios')).headers()['x-frame-options']).toBe('DENY');
 });

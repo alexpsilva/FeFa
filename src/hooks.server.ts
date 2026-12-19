@@ -111,7 +111,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Only the admin's own "Ver como" screen may show these pages in a frame
 	response.headers.set('X-Frame-Options', event.locals.viewAs ? 'SAMEORIGIN' : 'DENY');
 	response.headers.set('X-Content-Type-Options', 'nosniff');
-	response.headers.set('Referrer-Policy', 'no-referrer');
+	// No address goes to other sites, but same-site requests keep it: with "no-referrer", browsers
+	// send "Origin: null" on plain form posts, and SvelteKit then refuses them as cross-site.
+	response.headers.set('Referrer-Policy', 'same-origin');
 	const area = areaOf(event.route.id);
 	if (area === 'clinical' || area === 'admin') {
 		// Clinical and account pages must not be stored by the browser or shared caches
