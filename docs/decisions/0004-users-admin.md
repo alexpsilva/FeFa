@@ -1,0 +1,24 @@
+# 0004: Users, admins and the read-only "Ver como"
+
+Status: Agreed with Alex on 2026-12-19 and implemented on the `admin-usuarios` branch. Changes [product.md](../product.md): an admin profile replaces the manual operator for account management, and an admin may read a doctor's records in a read-only mode.
+
+## Context
+
+Until now each new doctor was added by hand in the database. Alex asked for a screen, open only to admins, to add users and to activate or deactivate them, with the history of every change. Future profiles (receptionist, pharmacist) are possible, so the product says "usuário", not "médico".
+
+## Decisions
+
+- **Users with a profile.** The `doctors` table became `users`, with `role` `admin` or `doctor` (a database check refuses anything else). Clinical tables keep `doctor_id`: the doctor user who owns the record. Refresh tokens point to `user_id`.
+- **Admin is not a doctor.** An admin owns no patients and starts on the Usuários screen. New admins are added only directly in the database; the screen never creates, edits or deactivates an admin, the admin's own account included. The screen adds doctors only.
+- **Usuários screen.** List with name, email, profile and status; add a doctor (name and Google email, stored lowercased and unique); edit name and email; deactivate and reactivate. There is no delete. Changing the email ends the user's open sessions (they were opened with the old Google account).
+- **Change history per user.** Every account change writes an `audit_events` row (entity `user`; actions `create`, `update` with the previous name and email, `activate`, `deactivate`) with the admin who made it. The user's page shows it.
+- **Deactivation is immediate.** It revokes every refresh token, and every request to a protected page or form checks the account in the database, so the next request after deactivation is refused, even with an access token that has not expired. Records are kept; reactivating gives them back.
+- **Cost of that check.** Page loads already read the account once per request (before, in the clinical layout's server load); that same single lookup moved to `hooks.server.ts`, so reads pay nothing new. Writes pay one primary-key lookup. Medication suggestions, a read that runs while typing, skip the lookup: the search query itself only returns rows for an active doctor. Alex agreed to closing the 15-minute window only on these terms (no extra cost on reads).
+- **"Ver como" (read-only).** From a doctor's page an admin opens a screen split in two (on a laptop): the account on the left, and on the right, in a same-site frame, FeFa exactly as that doctor sees it. On a phone the doctor's FeFa fills the screen, with a bar to go back. It is started by a form (sets an `HttpOnly` session cookie naming the doctor) and ends with the browser session, sign-out or "Sair do modo Ver como". While it is on:
+  - the request uses that doctor's id for record queries, so isolation from other doctors still holds;
+  - `hooks.server.ts` refuses every request that is not GET or HEAD, before any form action runs (403, or an action error result for JavaScript forms). Buttons stay visible so the screen looks the same, but the server never saves;
+  - every page opened is recorded in `admin_access_events` (admin, doctor, address, time) and listed on the doctor's account page. Hover preloading is off in this mode, so only opened pages are recorded;
+  - only those responses allow framing (`X-Frame-Options: SAMEORIGIN`); every other response keeps `DENY`.
+- **All permission checks on the server.** Alex's rule: every permission is decided on the back end, and the front end is always treated as untrusted. No universal (`+page.ts`/`+layout.ts`) load exists; the profile and the active flag are read from the database, never from the token or the browser. Hiding a button is only presentation.
+- **Google is the only sign-in.** The email sign-in for development and tests was removed (code, form and the `DEV_LOGIN`, `ALLOW_DEV_LOGIN_IN_BUILD` and `FEFA_ENV` variables), so no sign-in path exists that production does not use. End-to-end tests create their sessions the way a Google sign-in ends (a refresh token row in the test database and an access token signed with the test secret); the Google token check is tested with a fake of Google's library inside the unit test only. Local development signs in with Google too.
+- **Tests.** Integration: account rules, admin accounts untouchable, deactivation ending sessions, account lookups, suggestions for inactive accounts, access record. HTTP: a doctor gets 404 on every admin page and action; an admin has no clinical pages outside "Ver como"; "Ver como" shows only that doctor's records, refuses every write and records every page; a deactivated account is refused at once on pages, writes and suggestions. Browser (laptop and phone): adding and deactivating a user, and "Ver como" in its frame.

@@ -59,20 +59,8 @@
 			{#if googleUnavailable}
 				<p class="text-center text-sm text-red-700">Não foi possível carregar o login do Google. Confira a conexão e recarregue a página.</p>
 			{/if}
-		{:else if !data.devLogin}
+		{:else}
 			<p class="text-center text-sm text-slate-600">O login com Google ainda não foi configurado neste ambiente.</p>
-		{/if}
-
-		{#if data.devLogin}
-			<form method="POST" action="?/dev" use:enhance class="space-y-3 border-t border-dashed border-amber-300 pt-4">
-				<p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Entrada de desenvolvimento</p>
-				<input type="hidden" name="next" value={data.next} />
-				<div>
-					<label class="label" for="dev-email">E-mail do médico</label>
-					<input class="field" id="dev-email" name="email" type="email" autocomplete="email" required />
-				</div>
-				<button class="btn-secondary w-full" type="submit">Entrar sem Google</button>
-			</form>
 		{/if}
 	</div>
 </main>

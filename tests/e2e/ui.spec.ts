@@ -1,12 +1,12 @@
 // The real interface in a browser. Runs on a laptop-sized screen and on a phone-sized screen.
 import { expect, test, type Page } from '@playwright/test';
 import { DOCTOR_A, uniqueName } from './fixtures';
+import { sessionCookies } from './session';
 
+/** Starts with the cookies a Google sign-in leaves (the app has no other sign-in). */
 async function signIn(page: Page) {
+	await page.context().addCookies(await sessionCookies(DOCTOR_A.email, test.info().project.use.baseURL!));
 	await page.goto('/pacientes');
-	await expect(page).toHaveURL(/\/login/);
-	await page.getByLabel('E-mail do médico').fill(DOCTOR_A.email);
-	await page.getByRole('button', { name: 'Entrar sem Google' }).click();
 	await expect(page.getByRole('heading', { name: 'Pacientes' })).toBeVisible();
 }
 

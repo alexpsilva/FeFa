@@ -33,18 +33,6 @@ export const variables = defineEnvVars({
 		description: 'Google OAuth web client ID. Empty hides the Google button.',
 		schema: optional
 	},
-	DEV_LOGIN: {
-		description: 'Set to "true" to allow sign-in by email without Google (development and tests only).',
-		schema: optional
-	},
-	ALLOW_DEV_LOGIN_IN_BUILD: {
-		description: 'Set to "true" to allow DEV_LOGIN in a built app, for automated tests. Never in production.',
-		schema: optional
-	},
-	FEFA_ENV: {
-		description: 'Set to "production" on the production deployment; it always disables DEV_LOGIN.',
-		schema: optional
-	},
 	VERCEL_ENV: {
 		description: 'Set by Vercel: production, preview or development.',
 		schema: optional

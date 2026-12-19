@@ -16,12 +16,12 @@ Status: chosen 2026-12-18 (Alex). Not live yet; the account steps below are the 
 
 1. Create a Vercel account with the GitHub login and import `alexpsilva/FeFa`, giving Vercel's GitHub app access to that repository only. Framework preset: SvelteKit. Vercel's free Hobby plan is for personal, non-commercial use; use Pro before real doctors use FeFa.
 2. In the Vercel project, add Neon from Storage (Marketplace): region São Paulo, connect it to the project for Production and Preview, and turn on database branches for Preview deployments.
-3. In Settings → Environment Variables, add `ACCESS_TOKEN_SECRET` (48 or more random characters, marked Sensitive) with one value for Production and a different one for Preview, and `FEFA_ENV=production` for Production only.
+3. In Settings → Environment Variables, add `ACCESS_TOKEN_SECRET` (48 or more random characters, marked Sensitive) with one value for Production and a different one for Preview. (`FEFA_ENV` is no longer used and can be removed.)
 4. Google sign-in: create an OAuth client (Web application) in Google Cloud, with the production address under Authorized JavaScript origins, and set `GOOGLE_CLIENT_ID` in Vercel. Google does not accept wildcard origins, so a preview gets Google sign-in only on a stable branch address added there.
-5. Invite the first doctor: run `npm run doctor:add` with `DATABASE_URL` pointing at the production database (from the Neon console), or ask Claude for the SQL to run in Neon's SQL editor.
+5. Add the first admin in Neon's SQL editor, on the production branch: `insert into users (name, email, role) values ('Nome', 'email.google@exemplo.com', 'admin');` (the email in lowercase). The admin then adds doctors on the Usuários screen.
 
 ## Before real patient data
 
 - Preview database branches start as a copy of Neon's default branch. Once production holds real patients, previews must branch from a schema-only or empty branch instead, so real records never reach a preview.
 - Turn on Vercel Deployment Protection for previews, check Neon's backup and restore window, and rehearse a restore (see [0001](decisions/0001-foundation.md)).
-- The development sign-in stays off on Vercel: it needs `ALLOW_DEV_LOGIN_IN_BUILD=true`, which must never be set there, and `FEFA_ENV=production` blocks it in production regardless.
+- Google is the only sign-in in every environment; there is no development sign-in to keep switched off.

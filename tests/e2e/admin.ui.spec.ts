@@ -1,0 +1,73 @@
+// The admin screens in a browser, on a laptop-sized screen and on a phone-sized screen.
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN, DOCTOR_A, uniqueEmail, uniqueName } from './fixtures';
+import { sessionCookies } from './session';
+
+async function signIn(page: Page, email: string) {
+	await page.context().addCookies(await sessionCookies(email, test.info().project.use.baseURL!));
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+	expect(overflow).toBeLessThanOrEqual(0);
+}
+
+test('an admin adds a doctor and changes their access', async ({ page }) => {
+	await signIn(page, ADMIN.email);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Usuários', exact: true })).toBeVisible();
+	await expectNoSidewaysScroll(page);
+
+	const name = uniqueName('Dra.');
+	await page.getByRole('link', { name: '+ Novo usuário' }).click();
+	await page.getByLabel('Nome').fill(name);
+	await page.getByLabel('E-mail da conta Google').fill(uniqueEmail());
+	await page.getByRole('button', { name: 'Cadastrar usuário' }).click();
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+	await expect(page.getByRole('status')).toContainText('Usuário cadastrado.');
+	await expectNoSidewaysScroll(page);
+
+	await page.locator('summary', { hasText: 'Desativar acesso' }).click();
+	await page.getByRole('button', { name: 'Confirmar desativação' }).click();
+	await expect(page.getByTestId('user-status')).toHaveText('Desativado');
+	await expect(page.getByTestId('user-history')).toContainText('Acesso desativado');
+
+	await page.getByRole('button', { name: 'Reativar acesso' }).click();
+	await expect(page.getByTestId('user-status')).toHaveText('Ativo');
+});
+
+test('"Ver como" shows the doctor’s own FeFa, read-only', async ({ page, isMobile }) => {
+	// The doctor has a patient
+	await signIn(page, DOCTOR_A.email);
+	const patient = uniqueName('Visto');
+	await page.goto('/pacientes/novo');
+	await page.getByLabel('Nome').fill(patient);
+	await page.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await expect(page.getByRole('heading', { name: patient })).toBeVisible();
+	await page.context().clearCookies();
+
+	await signIn(page, ADMIN.email);
+	await page.goto('/usuarios');
+	await page.getByRole('link', { name: new RegExp(DOCTOR_A.name) }).click();
+	await page.getByRole('button', { name: `Ver como ${DOCTOR_A.name}` }).click();
+	await expect(page.getByTestId('view-as-screen')).toBeVisible();
+
+	const frame = page.frameLocator('iframe');
+	await expect(frame.getByTestId('view-as-banner')).toContainText(DOCTOR_A.name);
+	await expect(frame.getByRole('heading', { name: 'Pacientes' })).toBeVisible();
+	await expect(frame.getByText(patient)).toBeVisible();
+	if (isMobile) {
+		// On a phone the doctor's FeFa takes the screen, with a way back
+		await expect(page.getByRole('link', { name: 'Voltar ao cadastro' }).first()).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Sair do modo Ver como' })).toBeHidden();
+	} else {
+		await expect(page.getByRole('button', { name: 'Sair do modo Ver como' })).toBeVisible();
+	}
+	await expectNoSidewaysScroll(page);
+
+	// Saving is refused by the server
+	await frame.getByRole('link', { name: '+ Novo paciente' }).click();
+	await frame.getByLabel('Nome').fill(uniqueName('Proibido'));
+	await frame.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await expect(frame.getByText('somente leitura')).toBeVisible();
+});

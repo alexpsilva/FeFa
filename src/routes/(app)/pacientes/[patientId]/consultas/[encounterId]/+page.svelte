@@ -6,7 +6,7 @@
 
 	let { data, form } = $props();
 	const href = $derived(`/pacientes/${data.patient.id}`);
-	const actionLabel = { create: 'Registrada', update: 'Alterada', delete: 'Excluída', restore: 'Recuperada' } as const;
+	const actionLabel: Record<string, string> = { create: 'Registrada', update: 'Alterada', delete: 'Excluída', restore: 'Recuperada' };
 	const d = $derived(data.deletion);
 	const hasPrescriptionChanges = $derived(d.started.length + d.changed.length + d.stopped.length > 0);
 </script>

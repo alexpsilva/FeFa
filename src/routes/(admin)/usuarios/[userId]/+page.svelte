@@ -1,0 +1,76 @@
+<script lang="ts">
+	import UserActivity from '#lib/components/UserActivity.svelte';
+	import UserForm from '#lib/components/UserForm.svelte';
+	import { ROLE_LABEL } from '#lib/userLabels.ts';
+
+	let { data, form } = $props();
+	const user = $derived(data.user);
+	const isDoctor = $derived(user.role === 'doctor');
+	const formErrors = $derived(form && 'errors' in form && form.errors ? form.errors : {});
+	const formValues = $derived(form && 'values' in form && form.values ? form.values : { name: user.name, email: user.email });
+</script>
+
+<svelte:head><title>{user.name} · Usuários · FeFa</title></svelte:head>
+
+<div class="space-y-4">
+	<a href="/usuarios" class="text-sm font-medium text-brand-700 hover:underline">← Usuários</a>
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<div class="min-w-0">
+			<h1 class="truncate text-2xl font-semibold">{user.name}</h1>
+			<p class="text-sm text-slate-600">
+				{ROLE_LABEL[user.role]} · <span data-testid="user-status">{user.active ? 'Ativo' : 'Desativado'}</span>
+			</p>
+		</div>
+		{#if isDoctor}
+			<form method="POST" action="?/viewAs">
+				<button class="btn-secondary" type="submit">Ver como {user.name}</button>
+			</form>
+		{/if}
+	</div>
+
+	{#if form && 'accessError' in form}
+		<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.accessError}</p>
+	{/if}
+
+	{#if isDoctor}
+		<section class="card p-4 sm:p-6" aria-labelledby="data-title">
+			<h2 id="data-title" class="mb-3 font-semibold">Cadastro</h2>
+			{#key form}
+				<UserForm action="?/save" values={formValues} errors={formErrors} submitLabel="Salvar cadastro" cancelHref="/usuarios" />
+			{/key}
+		</section>
+
+		<section class={['card p-4 sm:p-6', user.active ? 'border-red-200' : '']} aria-labelledby="access-control-title">
+			<h2 id="access-control-title" class={['font-semibold', user.active ? 'text-red-800' : '']}>
+				{user.active ? 'Desativar acesso' : 'Reativar acesso'}
+			</h2>
+			{#if user.active}
+				<p class="mt-1 text-sm text-slate-600">
+					O usuário sai do FeFa na hora e não consegue mais entrar. Pacientes, consultas e prescrições ficam guardados, e voltam a
+					aparecer se o acesso for reativado.
+				</p>
+				<details class="group mt-3">
+					<summary class="btn-danger cursor-pointer list-none group-open:hidden [&::-webkit-details-marker]:hidden">Desativar acesso</summary>
+					<form method="POST" action="?/deactivate" class="mt-3 flex flex-col gap-3 sm:flex-row">
+						<button class="btn-danger" type="submit">Confirmar desativação</button>
+						<button class="btn-secondary" type="button" onclick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+							Cancelar
+						</button>
+					</form>
+				</details>
+			{:else}
+				<p class="mt-1 text-sm text-slate-600">O usuário volta a entrar com o Google e encontra os dados como estavam.</p>
+				<form method="POST" action="?/activate" class="mt-3">
+					<button class="btn-primary" type="submit">Reativar acesso</button>
+				</form>
+			{/if}
+		</section>
+	{:else}
+		<section class="card p-4 text-sm text-slate-600 sm:p-6">
+			<p><span class="font-medium text-slate-900">E-mail:</span> {user.email}</p>
+			<p class="mt-2">Contas de admin só podem ser criadas ou alteradas direto no banco de dados.</p>
+		</section>
+	{/if}
+
+	<UserActivity history={data.history} accessLog={data.accessLog} />
+</div>

@@ -12,5 +12,5 @@
 	{#if page.status !== 404}
 		<p class="text-slate-600">{page.error?.message}</p>
 	{/if}
-	<a href="/pacientes" class="btn-primary">Ir para pacientes</a>
+	<a href="/" class="btn-primary">Voltar ao início</a>
 </main>

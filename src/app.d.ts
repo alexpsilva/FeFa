@@ -1,9 +1,24 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
+import type { SessionUser } from '#lib/server/auth/accounts.ts';
+
 declare global {
 	namespace App {
 		interface Locals {
-			/** The signed-in doctor's id, set by hooks.server.ts from a valid access token. */
+			/** The signed-in user's id, from a valid access token. Set by hooks.server.ts. */
+			userId: string | null;
+			/**
+			 * The signed-in user, read from the database by hooks.server.ts (active accounts only).
+			 * Null on public pages and on medication suggestions outside "Ver como".
+			 */
+			user: SessionUser | null;
+			/**
+			 * The doctor whose clinical records this request may read or change: the signed-in doctor,
+			 * or the doctor an admin looks at in "Ver como" (read-only). Null for an admin outside
+			 * "Ver como", so record queries never run for them.
+			 */
 			doctorId: string | null;
+			/** Set while an admin looks at a doctor's records in the read-only "Ver como" mode. */
+			viewAs: { doctor: SessionUser } | null;
 		}
 		interface Error {
 			message: string;
