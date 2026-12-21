@@ -20,14 +20,19 @@ export type TestDb = ReturnType<typeof openTestDb>['db'];
 /** Empties every table between tests. Fake data only, never real patients. */
 export async function truncateAll(db: TestDb) {
 	await db.execute(sql`truncate admin_access_events, audit_events, prescription_items, encounters, patients, refresh_tokens restart identity cascade`);
-	await db.execute(sql`delete from medications where doctor_id is not null`);
-	await db.execute(sql`delete from users`);
+	// The database refuses to delete real accounts and their medications (only test doctors are
+	// ever deleted for good). Between tests the triggers are switched off for this transaction only.
+	await db.transaction(async (tx) => {
+		await tx.execute(sql`set local session_replication_role = replica`);
+		await tx.execute(sql`delete from medications where doctor_id is not null`);
+		await tx.execute(sql`delete from users`);
+	});
 }
 
 let counter = 0;
 export async function createDoctor(
 	db: TestDb,
-	overrides: Partial<{ name: string; email: string; active: boolean; role: 'admin' | 'doctor' }> = {}
+	overrides: Partial<{ name: string; email: string | null; active: boolean; role: 'admin' | 'doctor'; testExpiresAt: Date | null }> = {}
 ) {
 	counter += 1;
 	const [doctor] = await db

@@ -24,25 +24,37 @@ const timestamps = {
 export const USER_ROLES = ['admin', 'doctor'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/** How long a test doctor lives before it is deleted for good (decided with Alex, 2026-12-20). */
+export const TEST_DOCTOR_DAYS = 7;
+
 /**
  * A user account. Doctors are added by an admin on the Usuários screen; admins are added only
  * directly in the database. An admin owns no patient records and may only read a doctor's
  * records through the read-only "Ver como" mode.
+ *
+ * A test doctor (test_expires_at set) exists only for an admin to try every doctor flow with
+ * "Entrar como". It has no email, never signs in, and once it expires it and all of its data are
+ * deleted for good. Database triggers refuse to delete any other account or record.
  */
 export const users = pgTable(
 	'users',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
 		name: text('name').notNull(),
-		/** Stored lowercased; matched against the verified Google account email. */
-		email: text('email').notNull(),
+		/** Stored lowercased; matched against the verified Google account email. Null only for test doctors. */
+		email: text('email'),
 		role: text('role', { enum: USER_ROLES }).notNull().default('doctor'),
 		active: boolean('active').notNull().default(true),
+		/** Set only for test doctors: after this moment the account is gone and gets deleted. */
+		testExpiresAt: timestamp('test_expires_at', { withTimezone: true }),
 		...timestamps
 	},
 	(t) => [
 		uniqueIndex('users_email_key').on(t.email),
-		check('users_role_check', sql`${t.role} in ('admin', 'doctor')`)
+		check('users_role_check', sql`${t.role} in ('admin', 'doctor')`),
+		// Real accounts sign in with their email; test doctors have none
+		check('users_email_check', sql`(${t.email} is null) = (${t.testExpiresAt} is not null)`),
+		check('users_test_doctor_check', sql`${t.testExpiresAt} is null or ${t.role} = 'doctor'`)
 	]
 );
 
@@ -257,8 +269,9 @@ export const auditEvents = pgTable(
 );
 
 /**
- * Every page an admin opened in the read-only "Ver como" mode: which admin, whose records and
- * which address, so access to clinical data by an admin is always on record.
+ * Every page an admin opened in "Ver como", and every write in "Entrar como" on a test doctor:
+ * which admin, whose records and which address, so access to clinical data by an admin is always
+ * on record.
  */
 export const adminAccessEvents = pgTable(
 	'admin_access_events',
@@ -271,6 +284,8 @@ export const adminAccessEvents = pgTable(
 		userId: uuid('user_id')
 			.notNull()
 			.references(() => users.id),
+		/** GET for a page opened; POST for a write, which only "Entrar como" on a test doctor allows. */
+		method: text('method').notNull().default('GET'),
 		path: text('path').notNull(),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
 	},

@@ -33,6 +33,11 @@ export const variables = defineEnvVars({
 		description: 'Google OAuth web client ID. Empty hides the Google button.',
 		schema: optional
 	},
+	CRON_SECRET: {
+		description:
+			'Secret for the daily cleanup of expired test doctors (at least 16 characters). Vercel Cron sends it as a Bearer token. Empty turns the cleanup off.',
+		schema: optional
+	},
 	VERCEL_ENV: {
 		description: 'Set by Vercel: production, preview or development.',
 		schema: optional

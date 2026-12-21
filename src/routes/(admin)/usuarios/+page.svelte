@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import FieldError from '#lib/components/FieldError.svelte';
+	import { formatDateTime } from '#lib/format.ts';
 	import { ROLE_LABEL } from '#lib/userLabels.ts';
 
-	let { data } = $props();
+	let { data, form } = $props();
 </script>
 
 <svelte:head><title>Usuários · FeFa</title></svelte:head>
@@ -32,4 +35,45 @@
 			</li>
 		{/each}
 	</ul>
+
+	<section class="card space-y-3 p-4 sm:p-6" aria-labelledby="test-title">
+		<div>
+			<h2 id="test-title" class="font-semibold">Médicos de teste</h2>
+			<p class="mt-1 text-sm text-slate-600">
+				Para testar qualquer fluxo de médico com “Entrar como”, gravando de verdade. Não entram com Google e são apagados de vez,
+				com todos os dados, 7 dias depois de criados.
+			</p>
+		</div>
+		{#if data.testDoctors.length}
+			<ul class="divide-y divide-slate-200 rounded-lg border border-slate-200" data-testid="test-doctor-list">
+				{#each data.testDoctors as doctor (doctor.id)}
+					<li>
+						<a href={`/usuarios/${doctor.id}`} class="flex flex-col gap-1 px-3 py-2 hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between">
+							<span class="truncate font-medium">{doctor.name}</span>
+							<span class="shrink-0 text-sm text-slate-600">
+								<span class="mr-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">Teste</span>
+								apagado em {formatDateTime(doctor.testExpiresAt!)}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<form method="POST" action="?/createTest" use:enhance class="flex flex-col gap-2 sm:flex-row sm:items-start" novalidate>
+			<div class="flex-1">
+				<label class="label" for="test-name">Nome do médico de teste</label>
+				<input
+					class="field"
+					id="test-name"
+					name="name"
+					value={form && 'testName' in form ? form.testName : ''}
+					autocomplete="off"
+					aria-invalid={form && 'testErrors' in form ? 'true' : undefined}
+					aria-describedby={form && 'testErrors' in form ? 'test-name-error' : undefined}
+				/>
+				<FieldError id="test-name-error" message={form && 'testErrors' in form ? form.testErrors?.name : undefined} />
+			</div>
+			<button class="btn-secondary sm:mt-6" type="submit">Criar médico de teste</button>
+		</form>
+	</section>
 </div>

@@ -1,5 +1,6 @@
 {
 	"$schema": "https://openapi.vercel.sh/vercel.json",
 	"framework": "sveltekit",
-	"buildCommand": "npm run vercel-build"
+	"buildCommand": "npm run vercel-build",
+	"crons": [{ "path": "/api/limpeza-testes", "schedule": "0 6 * * *" }]
 }

@@ -17,8 +17,11 @@ declare global {
 			 * "Ver como", so record queries never run for them.
 			 */
 			doctorId: string | null;
-			/** Set while an admin looks at a doctor's records in the read-only "Ver como" mode. */
-			viewAs: { doctor: SessionUser } | null;
+			/**
+			 * Set while an admin uses a doctor's records: read-only "Ver como" for a real doctor,
+			 * "Entrar como" with full doctor permissions (canWrite) for a test doctor.
+			 */
+			viewAs: { doctor: SessionUser; canWrite: boolean } | null;
 		}
 		interface Error {
 			message: string;

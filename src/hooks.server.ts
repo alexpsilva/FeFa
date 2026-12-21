@@ -3,8 +3,10 @@
 //   2. Is the account still active, and what is its profile: read from the database on every
 //      request to a protected page or form, never taken from the token or from the browser.
 //   3. What this request may touch: doctors use their own records; admins use the Usuários
-//      screens, and a doctor's records only in the read-only "Ver como" mode, where every write
-//      is refused here, before any form action runs, and every page opened is recorded.
+//      screens, and a doctor's records only through the admin's "Ver como" cookie: read-only for
+//      a real doctor (every write is refused here, before any form action runs), and with full
+//      doctor permissions for a test doctor ("Entrar como"). Every page opened and every write
+//      in these modes is recorded.
 // Record queries then filter by locals.doctorId (see src/lib/server/records.ts).
 import { error, json, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
@@ -26,6 +28,7 @@ function areaOf(routeId: string | null): Area {
 const MEDICATION_SUGGESTIONS = '/(app)/medicamentos';
 const READ_ONLY = 'Modo somente leitura: no "Ver como" nada pode ser gravado.';
 const NOT_FOUND = 'Não encontramos esta página.';
+const GONE = 'Este médico não está mais disponível. Se era um médico de teste, ele expirou ou foi excluído. Volte para Usuários.';
 
 const isRead = (event: RequestEvent) => event.request.method === 'GET' || event.request.method === 'HEAD';
 
@@ -84,18 +87,24 @@ async function authorize(event: RequestEvent): Promise<Response | void> {
 	if (user.role !== 'admin') error(404, NOT_FOUND);
 
 	// An admin owns no records: clinical pages only exist for them in "Ver como"
-	const doctor = viewAsId ? await findDoctor(db, viewAsId) : null;
-	if (!doctor) {
-		if (viewAsId) clearViewAs(cookies);
+	if (!viewAsId) {
 		if (isRead(event)) redirect(303, '/usuarios');
 		error(404, NOT_FOUND);
 	}
-	if (!isRead(event)) return refuseWrite(event);
+	const doctor = await findDoctor(db, viewAsId);
+	if (!doctor) {
+		// The doctor is gone: most often a test doctor that expired or was deleted
+		clearViewAs(cookies);
+		error(410, GONE);
+	}
+	// Only a test doctor may be changed ("Entrar como"); a real doctor is read-only
+	const canWrite = doctor.testExpiresAt !== null;
+	if (!canWrite && !isRead(event)) return refuseWrite(event);
 
 	locals.doctorId = doctor.id;
-	locals.viewAs = { doctor };
+	locals.viewAs = { doctor, canWrite };
 	if (event.route.id !== MEDICATION_SUGGESTIONS) {
-		await logAdminAccess(db, user.id, doctor.id, event.url.pathname + event.url.search);
+		await logAdminAccess(db, user.id, doctor.id, event.url.pathname + event.url.search, event.request.method);
 	}
 }
 

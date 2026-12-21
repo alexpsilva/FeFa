@@ -114,7 +114,7 @@ describe('accounts an admin manages', () => {
 		await createDoctor(db, { name: 'Dra. Lista' });
 		const list = await listUsers(db);
 		expect(list.map((u) => u.role)).toEqual(['admin', 'doctor']);
-		expect(Object.keys(list[0]).sort()).toEqual(['active', 'email', 'id', 'name', 'role']);
+		expect(Object.keys(list[0]).sort()).toEqual(['active', 'email', 'id', 'name', 'role', 'testExpiresAt']);
 	});
 });
 

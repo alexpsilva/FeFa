@@ -81,14 +81,15 @@ export async function rotateRefreshToken(db: Db, token: string, ttlDays: number)
 				expiresAt: refreshTokens.expiresAt,
 				rotatedAt: refreshTokens.rotatedAt,
 				revokedAt: refreshTokens.revokedAt,
-				active: users.active
+				active: users.active,
+				testExpiresAt: users.testExpiresAt
 			})
 			.from(refreshTokens)
 			.innerJoin(users, eq(users.id, refreshTokens.userId))
 			.where(eq(refreshTokens.tokenHash, hashToken(token)))
 			.for('update', { of: refreshTokens });
 
-		if (!row || row.revokedAt || !row.active || row.expiresAt.getTime() <= Date.now()) {
+		if (!row || row.revokedAt || !row.active || row.testExpiresAt || row.expiresAt.getTime() <= Date.now()) {
 			return { kind: 'invalid' } as const;
 		}
 

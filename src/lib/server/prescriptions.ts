@@ -14,6 +14,7 @@ import {
 	type TimelineItem
 } from '#lib/prescription.ts';
 import type { Db } from './db';
+import { notExpired } from './auth/accounts';
 import type { PrescriptionFormValues } from './forms';
 import {
 	auditEvents,
@@ -76,7 +77,7 @@ export async function searchMedications(db: Db, doctorId: string, query: string)
 		db
 			.select({ one: sql`1` })
 			.from(users)
-			.where(and(eq(users.id, doctorId), eq(users.role, 'doctor'), eq(users.active, true)))
+			.where(and(eq(users.id, doctorId), eq(users.role, 'doctor'), eq(users.active, true), notExpired()))
 	);
 	return db
 		.select({ id: medications.id, name: medications.name })
