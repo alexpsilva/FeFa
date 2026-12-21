@@ -15,7 +15,7 @@
 				<a href="/usuarios" class="text-sm font-medium text-slate-700 hover:text-brand-700">Usuários</a>
 			</div>
 			<div class="flex min-w-0 items-center gap-3">
-				<span class="hidden truncate text-sm text-slate-600 sm:inline" title={data.admin.email}>{data.admin.name}</span>
+				<span class="hidden truncate text-sm text-slate-600 sm:inline" title={data.admin.email ?? undefined}>{data.admin.name}</span>
 				<form method="POST" action="/logout">
 					<button class="btn-secondary min-h-9 px-3 py-1" type="submit">Sair</button>
 				</form>

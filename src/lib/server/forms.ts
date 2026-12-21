@@ -278,3 +278,8 @@ export function parseUserForm(form: FormData):
 	const result = userSchema.safeParse(userFormValues(form));
 	return result.success ? { ok: true, data: result.data } : { ok: false, errors: toErrors(result.error) };
 }
+
+export function parseTestDoctorForm(form: FormData): { ok: true; name: string } | { ok: false; errors: FieldErrors } {
+	const result = userSchema.pick({ name: true }).safeParse({ name: str(form, 'name') });
+	return result.success ? { ok: true, name: result.data.name } : { ok: false, errors: toErrors(result.error) };
+}

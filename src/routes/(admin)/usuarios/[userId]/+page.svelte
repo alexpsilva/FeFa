@@ -1,13 +1,15 @@
 <script lang="ts">
 	import UserActivity from '#lib/components/UserActivity.svelte';
 	import UserForm from '#lib/components/UserForm.svelte';
+	import { formatDateTime } from '#lib/format.ts';
 	import { ROLE_LABEL } from '#lib/userLabels.ts';
 
 	let { data, form } = $props();
 	const user = $derived(data.user);
 	const isDoctor = $derived(user.role === 'doctor');
+	const isTest = $derived(user.testExpiresAt !== null);
 	const formErrors = $derived(form && 'errors' in form && form.errors ? form.errors : {});
-	const formValues = $derived(form && 'values' in form && form.values ? form.values : { name: user.name, email: user.email });
+	const formValues = $derived(form && 'values' in form && form.values ? form.values : { name: user.name, email: user.email ?? '' });
 </script>
 
 <svelte:head><title>{user.name} · Usuários · FeFa</title></svelte:head>
@@ -18,12 +20,16 @@
 		<div class="min-w-0">
 			<h1 class="truncate text-2xl font-semibold">{user.name}</h1>
 			<p class="text-sm text-slate-600">
-				{ROLE_LABEL[user.role]} · <span data-testid="user-status">{user.active ? 'Ativo' : 'Desativado'}</span>
+				{#if isTest}
+					Médico de teste · apagado em {formatDateTime(user.testExpiresAt!)}
+				{:else}
+					{ROLE_LABEL[user.role]} · <span data-testid="user-status">{user.active ? 'Ativo' : 'Desativado'}</span>
+				{/if}
 			</p>
 		</div>
 		{#if isDoctor}
 			<form method="POST" action="?/viewAs">
-				<button class="btn-secondary" type="submit">Ver como {user.name}</button>
+				<button class={isTest ? 'btn-primary' : 'btn-secondary'} type="submit">{isTest ? 'Entrar como' : 'Ver como'} {user.name}</button>
 			</form>
 		{/if}
 	</div>
@@ -32,7 +38,24 @@
 		<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.accessError}</p>
 	{/if}
 
-	{#if isDoctor}
+	{#if isTest}
+		<section class="card border-red-200 p-4 sm:p-6" aria-labelledby="delete-test-title">
+			<h2 id="delete-test-title" class="font-semibold text-red-800">Excluir agora</h2>
+			<p class="mt-1 text-sm text-slate-600">
+				Apaga de vez este médico de teste e tudo o que foi criado com ele: pacientes, consultas, prescrições e histórico. Não dá para
+				desfazer.
+			</p>
+			<details class="group mt-3">
+				<summary class="btn-danger cursor-pointer list-none group-open:hidden [&::-webkit-details-marker]:hidden">Excluir agora</summary>
+				<form method="POST" action="?/deleteTest" class="mt-3 flex flex-col gap-3 sm:flex-row">
+					<button class="btn-danger" type="submit">Confirmar exclusão definitiva</button>
+					<button class="btn-secondary" type="button" onclick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+						Cancelar
+					</button>
+				</form>
+			</details>
+		</section>
+	{:else if isDoctor}
 		<section class="card p-4 sm:p-6" aria-labelledby="data-title">
 			<h2 id="data-title" class="mb-3 font-semibold">Cadastro</h2>
 			{#key form}

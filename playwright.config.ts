@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { loadEnv } from 'vite';
-import { E2E_ACCESS_TOKEN_SECRET } from './tests/e2e/fixtures';
+import { E2E_ACCESS_TOKEN_SECRET, E2E_CRON_SECRET } from './tests/e2e/fixtures';
 
 const env = { ...loadEnv('test', process.cwd(), ''), ...process.env };
 const PORT = Number(env.E2E_PORT ?? 4173);
@@ -37,7 +37,8 @@ export default defineConfig({
 			DATABASE_URL: databaseUrl,
 			// The tests sign their own session tokens with it (tests/e2e/session.ts)
 			ACCESS_TOKEN_SECRET: E2E_ACCESS_TOKEN_SECRET,
-			GOOGLE_CLIENT_ID: ''
+			GOOGLE_CLIENT_ID: '',
+			CRON_SECRET: E2E_CRON_SECRET
 		}
 	}
 });

@@ -8,7 +8,10 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => {
 	const doctor = viewAs ? viewAs.doctor : locals.user!;
 	return {
 		doctor: { name: doctor.name, email: doctor.email },
-		viewAs: viewAs ? { id: viewAs.doctor.id, name: viewAs.doctor.name } : null,
-		flash: viewAs ? null : takeFlash(cookies)
+		viewAs: viewAs
+			? { id: viewAs.doctor.id, name: viewAs.doctor.name, canWrite: viewAs.canWrite, expiresAt: viewAs.doctor.testExpiresAt }
+			: null,
+		// Read-only "Ver como" saves nothing, so it has no messages; leave the admin's own for later
+		flash: viewAs && !viewAs.canWrite ? null : takeFlash(cookies)
 	};
 };

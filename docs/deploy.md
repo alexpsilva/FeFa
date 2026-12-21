@@ -18,7 +18,8 @@ Status: chosen 2026-12-18 (Alex). Not live yet; the account steps below are the 
 2. In the Vercel project, add Neon from Storage (Marketplace): region São Paulo, connect it to the project for Production and Preview, and turn on database branches for Preview deployments.
 3. In Settings → Environment Variables, add `ACCESS_TOKEN_SECRET` (48 or more random characters, marked Sensitive) with one value for Production and a different one for Preview. (`FEFA_ENV` is no longer used and can be removed.)
 4. Google sign-in: create an OAuth client (Web application) in Google Cloud, with the production address under Authorized JavaScript origins, and set `GOOGLE_CLIENT_ID` in Vercel. Google does not accept wildcard origins, so a preview gets Google sign-in only on a stable branch address added there.
-5. Add the first admin in Neon's SQL editor, on the production branch: `insert into users (name, email, role) values ('Nome', 'email.google@exemplo.com', 'admin');` (the email in lowercase). The admin then adds doctors on the Usuários screen.
+5. Daily cleanup of test doctors: add `CRON_SECRET` in Settings → Environment Variables (Production only, 32 or more random characters, Sensitive), then redeploy. Vercel Cron calls `/api/limpeza-testes` once a day with it (see `vercel.json`).
+6. Add the first admin in Neon's SQL editor, on the production branch: `insert into users (name, email, role) values ('Nome', 'email.google@exemplo.com', 'admin');` (the email in lowercase). The admin then adds doctors on the Usuários screen.
 
 ## Before real patient data
 

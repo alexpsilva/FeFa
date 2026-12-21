@@ -4,20 +4,20 @@ import { setViewAs } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { parseUserForm, userFormValues } from '#lib/server/forms.ts';
 import { isUuid } from '#lib/server/records.ts';
-import { adminAccessLog, getUser, setDoctorActive, updateDoctor, userHistory } from '#lib/server/users.ts';
+import { adminAccessLog, deleteTestDoctor, getUser, setDoctorActive, updateDoctor, userHistory } from '#lib/server/users.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 type Change = { at: Date; actorName: string; text: string };
 
 /** Turns the account's audit events into readable lines, newest first. */
 function describeHistory(
-	current: { name: string; email: string },
+	current: { name: string; email: string | null },
 	events: Awaited<ReturnType<typeof userHistory>>
 ): Change[] {
-	let after = current;
+	let after = { name: current.name, email: current.email ?? '' };
 	return events.map((e) => {
 		let text: string;
-		if (e.action === 'create') text = 'Usuário cadastrado';
+		if (e.action === 'create') text = current.email === null ? 'Médico de teste criado' : 'Usuário cadastrado';
 		else if (e.action === 'activate') text = 'Acesso reativado';
 		else if (e.action === 'deactivate') text = 'Acesso desativado';
 		else if (e.action === 'update' && e.before) {
@@ -83,5 +83,14 @@ export const actions: Actions = {
 		if (user.role !== 'doctor') return fail(403, { accessError: 'Só é possível ver como um médico.' });
 		setViewAs(cookies, user.id);
 		redirect(303, `/usuarios/${user.id}/ver-como`);
+	},
+
+	deleteTest: async ({ params, cookies }) => {
+		const user = await loadUser(params.userId);
+		if (user.testExpiresAt === null || !(await deleteTestDoctor(getDb(), user.id))) {
+			return fail(403, { accessError: 'Só médicos de teste podem ser excluídos.' });
+		}
+		setFlash(cookies, `Médico de teste “${user.name}” excluído, com todos os dados.`);
+		redirect(303, '/usuarios');
 	}
 };

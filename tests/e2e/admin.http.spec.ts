@@ -1,8 +1,8 @@
 // Admin area, "Ver como" and deactivation, through plain HTTP against the production build.
 // Every permission is decided on the server, so these requests try what a browser (or an
 // attacker with a modified browser) could send directly.
-import { ADMIN, DOCTOR_A, DOCTOR_B, uniqueEmail, uniqueName } from './fixtures';
-import { db, expect, test, userId } from './session';
+import { ADMIN, DOCTOR_A, DOCTOR_B, E2E_CRON_SECRET, uniqueEmail, uniqueName } from './fixtures';
+import { db, expect, sessionCookiesForId, test, userId } from './session';
 
 const patientCount = async (doctorEmail: string) => {
 	const [row] = await db()`select count(*)::int as n from patients where doctor_id = ${await userId(doctorEmail)}`;
@@ -27,6 +27,8 @@ test('a doctor cannot open or use anything in the admin area', async ({ signIn }
 	expect((await doctor.post(`/usuarios/${other}?/save`, { form: { name: 'Trocado', email } })).status()).toBe(404);
 	expect((await doctor.post(`/usuarios/${other}?/deactivate`, { form: {} })).status()).toBe(404);
 	expect((await doctor.post(`/usuarios/${other}?/viewAs`, { form: {} })).status()).toBe(404);
+	expect((await doctor.post('/usuarios?/createTest', { form: { name: 'Teste Intruso' } })).status()).toBe(404);
+	expect((await doctor.post(`/usuarios/${other}?/deleteTest`, { form: {} })).status()).toBe(404);
 
 	const [row] = await db()`select name, active from users where id = ${other}`;
 	expect(row).toEqual({ name: DOCTOR_B.name, active: true });
@@ -140,10 +142,11 @@ test('"Ver como": the admin sees exactly the doctor’s records, cannot write, a
 	// Still only that doctor's records
 	expect((await admin.get(patientB)).status()).toBe(404);
 
-	// Every write is refused before any form action runs
-	const before = await patientCount(DOCTOR_A.email);
+	// Every write is refused before any form action runs. (Checked by name: other tests add
+	// patients for the same doctor at the same time, so a count would race with them.)
+	const refusedName = uniqueName('Recusado');
 	const writes: [string, Record<string, string>][] = [
-		['/pacientes/novo', { name: uniqueName(), phones: '' }],
+		['/pacientes/novo', { name: refusedName, phones: '' }],
 		[`${patientA}/editar?/save`, { name: 'Trocado', phones: '' }],
 		[`${patientA}/editar?/delete`, {}],
 		[`${patientA}/consultas/nova`, { occurredOn: '2026-02-02', note: 'x' }],
@@ -157,12 +160,14 @@ test('"Ver como": the admin sees exactly the doctor’s records, cannot write, a
 	}
 	// The same through JavaScript forms: the page gets an error result to show
 	const enhanced = await admin.post('/pacientes/novo', {
-		form: { name: uniqueName(), phones: '' },
+		form: { name: refusedName, phones: '' },
 		headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }
 	});
 	expect(enhanced.status()).toBe(403);
 	expect(await enhanced.json()).toMatchObject({ type: 'error', error: { message: expect.stringContaining('somente leitura') } });
-	expect(await patientCount(DOCTOR_A.email)).toBe(before);
+	expect(await db()`select 1 from patients where name = ${refusedName}`).toHaveLength(0);
+	const [kept] = await db()`select name, deleted_at from patients where id = ${patientA.split('/').pop()!}`;
+	expect(kept).toEqual({ name: nameA, deleted_at: null });
 	expect(await (await doctorA.get(encounterA)).text()).toContain('Consulta fictícia');
 
 	// Each page opened is on record, and shows on the user's page
@@ -200,4 +205,116 @@ test('a deactivated account loses everything at once, including medication sugge
 	expect(write.status()).toBe(303);
 	expect(await patientCount(email)).toBe(0);
 	expect((await doctor.get('/pacientes')).url()).toContain('/login');
+});
+
+/** Creates a test doctor as the admin and enters it; returns its id. */
+async function enterTestDoctor(admin: import('@playwright/test').APIRequestContext, name: string) {
+	let response = await admin.post('/usuarios?/createTest', { form: { name } });
+	expect(response.url()).toMatch(/\/usuarios\/[0-9a-f-]{36}$/);
+	const id = new URL(response.url()).pathname.split('/').pop()!;
+	const html = await response.text();
+	expect(html).toContain('Médico de teste criado.');
+	expect(html).toContain(`Entrar como ${name}`);
+	response = await admin.post(`/usuarios/${id}?/viewAs`, { form: {} });
+	expect(response.url()).toMatch(new RegExp(`/usuarios/${id}/ver-como$`));
+	return id;
+}
+
+test('"Entrar como" on a test doctor: every doctor flow works, everything is recorded, and "Excluir agora" deletes it all', async ({ signIn }) => {
+	const admin = await signIn(ADMIN.email);
+	const name = uniqueName('Dra. Teste');
+	const id = await enterTestDoctor(admin, name);
+
+	let response = await admin.get('/pacientes');
+	expect(response.headers()['x-frame-options']).toBe('SAMEORIGIN');
+	let html = await response.text();
+	expect(html).toContain('as gravações valem');
+
+	// Full doctor permissions: create a patient, a consultation with a prescription, edit, delete
+	const patientName = uniqueName('Paciente de teste');
+	response = await admin.post('/pacientes/novo', { form: { name: patientName, phones: '' } });
+	expect(response.status()).toBe(200);
+	const patientPath = new URL(response.url()).pathname;
+	expect(await response.text()).toContain('Paciente cadastrado.');
+	html = await (
+		await admin.post(`${patientPath}/consultas/nova`, {
+			form: { occurredOn: '2026-03-01', note: 'Consulta de teste', 'added.0.id': '', 'added.0.name': 'Remédio de Teste 1 mg', 'added.0.dosage': '1x' }
+		})
+	).text();
+	expect(html).toContain('Consulta registrada.');
+	expect(html).toContain('Iniciou Remédio de Teste 1 mg');
+	const suggestions = await (await admin.get('/medicamentos?busca=losart', { headers: { accept: 'application/json' } })).json();
+	expect(suggestions.items.length).toBeGreaterThan(0);
+
+	// Nothing of a real doctor is reachable from here
+	const [realPatient] = await db()`select id from patients where doctor_id = ${await userId(DOCTOR_A.email)} limit 1`;
+	if (realPatient) expect((await admin.get(`/pacientes/${realPatient.id}`)).status()).toBe(404);
+
+	// Pages and writes are on record, writes marked
+	const log = await db()`select method, path from admin_access_events where user_id = ${id}`;
+	expect(log.some((r) => r.method === 'POST' && r.path === '/pacientes/novo')).toBe(true);
+	expect(log.some((r) => r.method === 'GET' && r.path === patientPath)).toBe(true);
+	expect(await (await admin.get(`/usuarios/${id}`)).text()).toContain('Gravação · /pacientes/novo');
+
+	// Excluir agora: the test doctor and all of its data are gone from the database
+	html = await (await admin.post(`/usuarios/${id}?/deleteTest`, { form: {} })).text();
+	expect(html).toContain('excluído, com todos os dados');
+	expect(await db()`select 1 from users where id = ${id}`).toHaveLength(0);
+	expect(await db()`select 1 from patients where doctor_id = ${id}`).toHaveLength(0);
+	expect(await db()`select 1 from admin_access_events where user_id = ${id}`).toHaveLength(0);
+	// Still "inside" it: the next request says it is gone
+	response = await admin.get(patientPath);
+	expect(response.status()).toBe(410);
+	expect(await response.text()).toContain('não está mais disponível');
+});
+
+test('a test doctor that expired is gone at once, before the cleanup runs', async ({ signIn }) => {
+	const admin = await signIn(ADMIN.email);
+	const name = uniqueName('Dra. Vencida');
+	const id = await enterTestDoctor(admin, name);
+	expect((await admin.get('/pacientes')).status()).toBe(200);
+
+	await db()`update users set test_expires_at = now() - interval '1 minute' where id = ${id}`;
+	expect((await admin.get('/pacientes')).status()).toBe(410);
+	expect((await admin.post('/pacientes/novo', { form: { name: uniqueName(), phones: '' } })).status()).toBe(410);
+	expect(await (await admin.get('/usuarios')).text()).not.toContain(name);
+	expect((await admin.get(`/usuarios/${id}`)).status()).toBe(404);
+});
+
+test('test doctors cannot sign in, and real doctors cannot be deleted from the screen', async ({ signIn, playwright, baseURL }) => {
+	const admin = await signIn(ADMIN.email);
+	const id = await enterTestDoctor(admin, uniqueName('Dra. Sem Login'));
+	const [row] = await db()`select email from users where id = ${id}`;
+	expect(row.email).toBeNull();
+	// Even with a session forged for it, a test doctor gets nothing on its own
+	const forged = await playwright.request.newContext({
+		baseURL,
+		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
+		storageState: { cookies: await sessionCookiesForId(id, baseURL!), origins: [] }
+	});
+	expect((await forged.get('/pacientes')).url()).toContain('/login');
+	await forged.dispose();
+
+	const realId = await userId(DOCTOR_A.email);
+	expect((await admin.post(`/usuarios/${realId}?/deleteTest`, { form: {} })).status()).toBe(403);
+	expect(await db()`select 1 from users where id = ${realId}`).toHaveLength(1);
+});
+
+test('the daily cleanup needs its secret and deletes only expired test doctors', async ({ request, signIn }) => {
+	expect((await request.get('/api/limpeza-testes')).status()).toBe(401);
+	expect((await request.get('/api/limpeza-testes', { headers: { authorization: 'Bearer errado' } })).status()).toBe(401);
+
+	const admin = await signIn(ADMIN.email);
+	const expired = await enterTestDoctor(admin, uniqueName('Dra. Para Limpar'));
+	await admin.post('/pacientes/novo', { form: { name: uniqueName('Paciente a limpar'), phones: '' } });
+	const current = await enterTestDoctor(admin, uniqueName('Dra. Que Fica'));
+	await db()`update users set test_expires_at = now() - interval '1 day' where id = ${expired}`;
+
+	const response = await request.get('/api/limpeza-testes', { headers: { authorization: `Bearer ${E2E_CRON_SECRET}` } });
+	expect(response.status()).toBe(200);
+	expect((await response.json()).deleted).toBeGreaterThanOrEqual(1);
+	expect(await db()`select 1 from users where id = ${expired}`).toHaveLength(0);
+	expect(await db()`select 1 from patients where doctor_id = ${expired}`).toHaveLength(0);
+	expect(await db()`select 1 from users where id = ${current}`).toHaveLength(1);
+	expect(await db()`select 1 from users where email = ${DOCTOR_A.email}`).toHaveLength(1);
 });

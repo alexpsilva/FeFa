@@ -1,6 +1,7 @@
 import {
 	ACCESS_TOKEN_SECRET,
 	ACCESS_TOKEN_TTL_SECONDS,
+	CRON_SECRET,
 	DATABASE_URL,
 	GOOGLE_CLIENT_ID,
 	REFRESH_TOKEN_TTL_DAYS,
@@ -24,7 +25,9 @@ export const config = {
 	},
 	accessTokenTtlSeconds: ACCESS_TOKEN_TTL_SECONDS,
 	refreshTokenTtlDays: REFRESH_TOKEN_TTL_DAYS,
-	googleClientId: GOOGLE_CLIENT_ID
+	googleClientId: GOOGLE_CLIENT_ID,
+	/** Empty, or too short to be safe, turns the cleanup endpoint off. */
+	cronSecret: CRON_SECRET.length >= 16 ? CRON_SECRET : ''
 };
 
 let pool: ReturnType<typeof connect> | undefined;

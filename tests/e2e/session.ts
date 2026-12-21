@@ -30,7 +30,11 @@ export async function userId(email: string): Promise<string> {
 
 /** The cookies a successful Google sign-in would leave for this account. */
 export async function sessionCookies(email: string, baseURL: string): Promise<Cookie[]> {
-	const id = await userId(email);
+	return sessionCookiesForId(await userId(email), baseURL);
+}
+
+/** The same, by account id: also for accounts that can never sign in, to prove they get nothing. */
+export async function sessionCookiesForId(id: string, baseURL: string): Promise<Cookie[]> {
 	const refresh = randomBytes(32).toString('base64url');
 	await db()`
 		insert into refresh_tokens (user_id, family_id, token_hash, expires_at)

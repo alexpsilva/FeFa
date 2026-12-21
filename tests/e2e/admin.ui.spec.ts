@@ -71,3 +71,32 @@ test('"Ver como" shows the doctor’s own FeFa, read-only', async ({ page, isMob
 	await frame.getByRole('button', { name: 'Cadastrar paciente' }).click();
 	await expect(frame.getByText('somente leitura')).toBeVisible();
 });
+
+test('"Entrar como" on a test doctor works like the doctor’s own FeFa, then "Excluir agora" removes it', async ({ page }) => {
+	await signIn(page, ADMIN.email);
+	await page.goto('/usuarios');
+	const name = uniqueName('Dra. Teste');
+	await page.getByLabel('Nome do médico de teste').fill(name);
+	await page.getByRole('button', { name: 'Criar médico de teste' }).click();
+	await expect(page.getByRole('heading', { name })).toBeVisible();
+	await expectNoSidewaysScroll(page);
+
+	await page.getByRole('button', { name: `Entrar como ${name}` }).click();
+	const frame = page.frameLocator('iframe');
+	await expect(frame.getByTestId('view-as-banner')).toContainText('as gravações valem');
+	await frame.getByRole('link', { name: '+ Novo paciente' }).click();
+	const patient = uniqueName('Paciente de teste');
+	await frame.getByLabel('Nome').fill(patient);
+	await frame.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await expect(frame.getByRole('heading', { name: patient })).toBeVisible();
+	await expect(frame.getByRole('status')).toContainText('Paciente cadastrado.');
+	await expectNoSidewaysScroll(page);
+
+	await page.goto('/usuarios');
+	await page.getByRole('link', { name: new RegExp(name) }).click();
+	await page.locator('summary', { hasText: 'Excluir agora' }).click();
+	await page.getByRole('button', { name: 'Confirmar exclusão definitiva' }).click();
+	await expect(page.getByRole('status')).toContainText('excluído, com todos os dados');
+	await expect(page.getByTestId('user-list')).toBeVisible();
+	await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
+});
