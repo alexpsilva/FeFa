@@ -161,16 +161,40 @@ describe('exporting a prescription', () => {
 		expect((row.content as { otherDoctorItems: unknown[] }).otherDoctorItems).toHaveLength(0);
 	});
 
-	it('explains what is missing: a template, or medications to print', async () => {
+	it('explains when there are no medications to print', async () => {
 		const doctor = await createDoctor(db);
 		const patient = await createPatient(db, doctor.id, patientInput());
 		const encounter = await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Só de outro', other: 'Dr. X' }));
 		expect(await exportPrescription(db, doctor.id, patient.id, { encounterId: encounter!.id, includeOtherDoctors: false, today: TODAY })).toEqual({
 			exportError: expect.stringContaining('Não há medicamentos')
 		});
-		expect(await exportPrescription(db, doctor.id, patient.id, { encounterId: encounter!.id, includeOtherDoctors: true, today: TODAY })).toEqual({
-			exportError: expect.stringContaining('modelo de receita')
-		});
+	});
+
+	it('exports without a template in the default layout, kept and reused like any other', async () => {
+		const doctor = await createDoctor(db, { name: 'Dra. Sem Modelo' });
+		const patient = await createPatient(db, doctor.id, patientInput({ name: 'Paciente Fictício' }));
+		await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Losartana 50 mg' }));
+		const base = { encounterId: null, includeOtherDoctors: false, today: TODAY };
+
+		const first = await exported(db, doctor.id, patient.id, base);
+		expect(first.reused).toBe(false);
+		const [row] = await db.select().from(issuedPrescriptions).where(eq(issuedPrescriptions.id, first.id));
+		expect(row.templateId).toBeNull();
+		expect(row.content).toMatchObject({ doctorName: 'Dra. Sem Modelo', patientName: 'Paciente Fictício' });
+		const doc = await PDFDocument.load((await issuedPdf(db, doctor.id, patient.id, first.id))!.pdf);
+		expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28);
+
+		// Unchanged: the same stored file
+		expect(await exported(db, doctor.id, patient.id, base)).toEqual({ id: first.id, reused: true });
+
+		// Once the doctor saves a template, the next export uses it and is a new PDF
+		await saveTemplate(db, doctor.id, template());
+		const withTemplate = await exported(db, doctor.id, patient.id, base);
+		expect(withTemplate.reused).toBe(false);
+		const [templated] = await db.select().from(issuedPrescriptions).where(eq(issuedPrescriptions.id, withTemplate.id));
+		expect(templated.templateId).not.toBeNull();
+		expect(templated.content).not.toHaveProperty('doctorName');
+		expect(await issuedForPatient(db, doctor.id, patient.id)).toHaveLength(2);
 	});
 });
 

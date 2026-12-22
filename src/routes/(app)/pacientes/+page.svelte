@@ -1,6 +1,9 @@
 <script lang="ts">
 	import Pagination from '#lib/components/Pagination.svelte';
-	import { formatAge, formatCpf, formatDate, formatPhone } from '#lib/format.ts';
+	import { formatAge, formatDate } from '#lib/format.ts';
+
+	/** The notes on one line: the list crops whatever does not fit. */
+	const oneLine = (text: string | null) => text?.replace(/\s+/g, ' ').trim() || null;
 
 	let { data } = $props();
 </script>
@@ -42,19 +45,24 @@
 		</p>
 		<ul class="card divide-y divide-slate-200 overflow-hidden" data-testid="patient-list">
 			{#each data.items as patient (patient.id)}
+				{@const note = oneLine(patient.notePreview)}
 				<li>
-					<a href={`/pacientes/${patient.id}`} class="block px-4 py-3 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none">
-						<div class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-							<span class="font-medium text-slate-900">{patient.name}</span>
-							<span class="text-sm text-slate-600">
-								{#if patient.lastEncounterOn}Última consulta {formatDate(patient.lastEncounterOn)}{:else}Sem consultas{/if}
+					<a
+						href={`/pacientes/${patient.id}`}
+						class="grid grid-cols-1 gap-y-1 px-4 py-3 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-4"
+					>
+						<!-- Name, then age and notes (what identifies the patient); the last consultation sits
+						     on the right on a laptop and last on a phone -->
+						<span class="font-medium text-slate-900">{patient.name}</span>
+						<span class="order-last text-sm text-slate-600 sm:order-none sm:self-baseline">
+							{#if patient.lastEncounterOn}Última consulta {formatDate(patient.lastEncounterOn)}{:else}Sem consultas{/if}
+						</span>
+						{#if patient.birthDate || note}
+							<span class="flex min-w-0 gap-x-3 text-sm text-slate-600 sm:col-span-2">
+								{#if patient.birthDate}<span class="shrink-0">{formatAge(patient.birthDate)}</span>{/if}
+								{#if note}<span class="min-w-0 truncate text-slate-500" data-testid="patient-note">{note}</span>{/if}
 							</span>
-						</div>
-						<div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
-							{#if patient.birthDate}<span>{formatAge(patient.birthDate)} · {formatDate(patient.birthDate)}</span>{/if}
-							{#if patient.cpf}<span>CPF {formatCpf(patient.cpf)}</span>{/if}
-							{#if patient.phones[0]}<span>{formatPhone(patient.phones[0])}</span>{/if}
-						</div>
+						{/if}
 					</a>
 				</li>
 			{/each}

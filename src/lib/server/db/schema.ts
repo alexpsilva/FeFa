@@ -408,7 +408,8 @@ export const issuedPrescriptions = pgTable(
 		patientId: uuid('patient_id').notNull(),
 		/** The encounter whose resulting prescription was exported; null for "Prescrição atual". */
 		encounterId: uuid('encounter_id'),
-		templateId: uuid('template_id').notNull(),
+		/** The template version used; null when printed in the default layout (doctor without a template). */
+		templateId: uuid('template_id'),
 		/** The date printed on the prescription. */
 		prescribedOn: date('prescribed_on', { mode: 'string' }).notNull(),
 		includesOtherDoctors: boolean('includes_other_doctors').notNull(),

@@ -111,6 +111,31 @@ describe('renderPrescriptionPdf', () => {
 		expect(pdf.pages).toBeGreaterThan(1);
 	});
 
+	it('without a template, uses a blank A4 page headed by the doctor’s name', async () => {
+		const content: PrescriptionContent = {
+			doctorName: 'Dra. Fictícia de Souza',
+			patientName: 'Paciente Fictício',
+			date: '22/12/2026',
+			items: [item('Dipirona 500 mg', '1 cp se dor')],
+			otherDoctorItems: []
+		};
+		const pdf = await renderPrescriptionPdf(null, content, { title: 'Receita' });
+		expect(pdf.pages).toBe(1);
+		const doc = await PDFDocument.load(pdf.bytes);
+		expect(doc.getPage(0).getWidth()).toBeCloseTo(595.28);
+		expect(doc.getPage(0).getHeight()).toBeCloseTo(841.89);
+		// No image on the page: only text and a line
+		expect(pdf.bytes.byteLength).toBeLessThan(10_000);
+	});
+
+	it('without a template, continues a long list on more pages', async () => {
+		const items = Array.from({ length: 60 }, (_, i) => item(`Medicamento ${i + 1}`, 'Tomar 1 comprimido ao dia'));
+		const pdf = await renderPrescriptionPdf(null, { doctorName: 'Dr. 😀 Teste', patientName: 'Paciente', date: '22/12/2026', items, otherDoctorItems: [] }, { title: 'Receita' });
+		expect(pdf.pages).toBeGreaterThan(1);
+		const doc = await PDFDocument.load(pdf.bytes);
+		expect(doc.getPageCount()).toBe(pdf.pages);
+	});
+
 	it('draws characters the font lacks as "?" instead of failing', async () => {
 		const content: PrescriptionContent = { patientName: 'Paciente 😀', date: '22/12/2026', items: [item('Remédio ✓', 'meia → inteira')], otherDoctorItems: [] };
 		await expect(renderPrescriptionPdf(template(), content, { title: 'Receita' })).resolves.toMatchObject({ pages: 1 });

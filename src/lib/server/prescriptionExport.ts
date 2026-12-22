@@ -11,6 +11,7 @@ import {
 	issuedPrescriptions,
 	PAPER_SIZES,
 	prescriptionTemplates,
+	users,
 	type PaperSize,
 	type TemplateAreas
 } from './db/schema';
@@ -201,10 +202,12 @@ const printed = (i: TimelineItem): PrintedItem => ({
 });
 
 /**
- * Exports a patient's prescription with the doctor's current template. When the same
- * prescription was already exported (same patient name, date, medications, template version and
- * options), returns that stored PDF instead of making a new one. Returns the issued
- * prescription's id, or a refusal with a message for the doctor.
+ * Exports a patient's prescription with the doctor's current template, or in the default layout
+ * (blank A4 headed by the doctor's name) when the doctor has no template. When the same
+ * prescription was already exported (same patient name, date, medications, template version or
+ * default layout with the same doctor's name, and options), returns that stored PDF instead of
+ * making a new one. Returns the issued prescription's id, or a refusal with a message for the
+ * doctor.
  */
 export async function exportPrescription(
 	db: Db,
@@ -233,9 +236,11 @@ export async function exportPrescription(
 		return { exportError: 'Não há medicamentos para imprimir nesta prescrição.' };
 	}
 	const template = await fullTemplate(db, doctorId);
-	if (!template) return { exportError: 'Cadastre seu modelo de receita antes de exportar.' };
+	// The default layout prints the doctor's name; a template's receituário already has it
+	const doctorName = template ? null : await nameOf(db, doctorId);
 
 	const content: PrescriptionContent = {
+		...(doctorName !== null && { doctorName }),
 		patientName: patient.name,
 		date: formatDate(prescribedOn),
 		items: own,
@@ -245,7 +250,7 @@ export async function exportPrescription(
 		.update(
 			JSON.stringify({
 				v: 1,
-				templateId: template.id,
+				templateId: template?.id ?? null,
 				encounterId: options.encounterId,
 				prescribedOn,
 				includeOtherDoctors: options.includeOtherDoctors,
@@ -264,7 +269,7 @@ export async function exportPrescription(
 	const same = await findSame();
 	if (same) return { id: same.id, reused: true };
 
-	const pdf = await renderPrescriptionPdf(forPdf(template), content, {
+	const pdf = await renderPrescriptionPdf(template && forPdf(template), content, {
 		title: `Receita · ${patient.name} · ${content.date}`
 	});
 	const [inserted] = await db
@@ -273,7 +278,7 @@ export async function exportPrescription(
 			doctorId,
 			patientId: patient.id,
 			encounterId: options.encounterId,
-			templateId: template.id,
+			templateId: template?.id ?? null,
 			prescribedOn,
 			includesOtherDoctors: options.includeOtherDoctors,
 			content,
@@ -289,6 +294,11 @@ export async function exportPrescription(
 	// The same export was saved a moment ago by another request
 	const raced = await findSame();
 	return raced ? { id: raced.id, reused: true } : null;
+}
+
+async function nameOf(db: Db, doctorId: string) {
+	const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, doctorId));
+	return row?.name ?? '';
 }
 
 /** The patient's issued prescriptions, newest first, without the PDF bytes. */

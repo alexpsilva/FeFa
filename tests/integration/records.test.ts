@@ -31,6 +31,9 @@ describe('patients', () => {
 		const list = await listPatients(db, doctor.id);
 		expect(list.total).toBe(1);
 		expect(list.items[0]).toMatchObject({ id: created.id, name: 'João da Silva', lastEncounterOn: null });
+		// The list identifies the patient by name, age and notes; CPF and phones are not sent
+		expect(list.items[0]).not.toHaveProperty('cpf');
+		expect(list.items[0]).not.toHaveProperty('phones');
 		expect(await getPatient(db, doctor.id, created.id)).toMatchObject({ birthDate: '1980-05-17' });
 	});
 
@@ -44,6 +47,16 @@ describe('patients', () => {
 		expect((await listPatients(db, doctor.id, { query: '529.982' })).items.map((p) => p.name)).toEqual(['Joana Araújo']);
 		expect((await listPatients(db, doctor.id, { query: '98888-1234' })).items.map((p) => p.name)).toEqual(['Joana Araújo']);
 		expect((await listPatients(db, doctor.id, { query: '100%' })).total).toBe(0);
+	});
+
+	it('sends only the start of long notes to the list', async () => {
+		const doctor = await createDoctor(db);
+		await createPatient(db, doctor.id, patientInput({ name: 'Nota Longa', note: 'Alergia a dipirona. ' + 'x'.repeat(1000) }));
+		await createPatient(db, doctor.id, patientInput({ name: 'Sem Nota', note: '' }));
+		const { items } = await listPatients(db, doctor.id, { query: 'nota longa' });
+		expect(items[0].notePreview?.startsWith('Alergia a dipirona.')).toBe(true);
+		expect(items[0].notePreview!.length).toBeLessThanOrEqual(240);
+		expect((await listPatients(db, doctor.id, { query: 'sem nota' })).items[0].notePreview).toBeNull();
 	});
 
 	it('paginates the list', async () => {

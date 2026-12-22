@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Flash from '#lib/components/Flash.svelte';
+	import UserMenu from '#lib/components/UserMenu.svelte';
 	import { page } from '$app/state';
 
 	let { data, children } = $props();
@@ -14,12 +15,7 @@
 				<a href="/usuarios" class="text-xl font-bold tracking-tight text-brand-700">FeFa</a>
 				<a href="/usuarios" class="text-sm font-medium text-slate-700 hover:text-brand-700">Usuários</a>
 			</div>
-			<div class="flex min-w-0 items-center gap-3">
-				<span class="hidden truncate text-sm text-slate-600 sm:inline" title={data.admin.email ?? undefined}>{data.admin.name}</span>
-				<form method="POST" action="/logout">
-					<button class="btn-secondary min-h-9 px-3 py-1" type="submit">Sair</button>
-				</form>
-			</div>
+			<UserMenu name={data.admin.name} email={data.admin.email} />
 		</div>
 	</header>
 
