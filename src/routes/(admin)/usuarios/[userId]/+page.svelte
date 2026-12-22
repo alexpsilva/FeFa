@@ -117,5 +117,5 @@
 		{/if}
 	{/if}
 
-	<UserActivity history={data.history} accessLog={data.accessLog} />
+	<UserActivity history={data.history} />
 </div>

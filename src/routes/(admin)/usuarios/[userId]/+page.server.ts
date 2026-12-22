@@ -5,7 +5,7 @@ import { setViewAs } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { parseUserForm, userFormValues } from '#lib/server/forms.ts';
 import { isUuid } from '#lib/server/records.ts';
-import { adminAccessLog, deleteTestDoctor, getUser, setDoctorActive, updateDoctor, userHistory } from '#lib/server/users.ts';
+import { deleteTestDoctor, getUser, setDoctorActive, updateDoctor, userHistory } from '#lib/server/users.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 type Change = { at: Date; actorName: string; text: string };
@@ -45,11 +45,10 @@ async function loadUser(id: string) {
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const user = await loadUser(params.userId);
 	const db = getDb();
-	const [history, accessLog] = await Promise.all([userHistory(db, user.id), adminAccessLog(db, user.id)]);
+	const history = await userHistory(db, user.id);
 	return {
 		user,
 		history: describeHistory(user, history),
-		accessLog,
 		canGetPasswordLink: mayGetPasswordLink(locals.user!.id, user),
 		isSelf: user.id === locals.user!.id,
 		passwordLinkHours: PASSWORD_LINK_HOURS

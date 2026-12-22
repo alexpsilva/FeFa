@@ -186,11 +186,13 @@ test('"Ver como": the admin sees exactly the doctor’s records, cannot write, a
 	expect(kept).toEqual({ name: nameA, deleted_at: null });
 	expect(await (await doctorA.get(encounterA)).text()).toContain('Consulta fictícia');
 
-	// Each page opened is on record, and shows on the user's page
-	const log = await db()`select path from admin_access_events where user_id = ${idA} order by at`;
-	expect(log.map((r) => r.path)).toEqual(expect.arrayContaining(['/pacientes', patientA, encounterA]));
+	// Pages opened are not recorded (Alex, 2026-12-22): neither the user's page nor the side panel lists them
+	const [table] = await db()`select to_regclass('admin_access_events') as t`;
+	expect(table.t).toBeNull();
 	html = await (await admin.get(`/usuarios/${idA}`)).text();
-	expect(html).toContain(encounterA);
+	expect(html).not.toContain(encounterA);
+	expect(html).not.toContain('Acessos do admin');
+	expect(await (await admin.get(`/usuarios/${idA}/ver-como`)).text()).not.toContain('Últimos acessos');
 
 	// Leaving the mode ends access to the records
 	await admin.post(`/usuarios/${idA}/ver-como?/exit`, { form: {} });
@@ -266,18 +268,15 @@ test('"Entrar como" on a test doctor: every doctor flow works, everything is rec
 	const [realPatient] = await db()`select id from patients where doctor_id = ${await userId(DOCTOR_A.email)} limit 1`;
 	if (realPatient) expect((await admin.get(`/pacientes/${realPatient.id}`)).status()).toBe(404);
 
-	// Pages and writes are on record, writes marked
-	const log = await db()`select method, path from admin_access_events where user_id = ${id}`;
-	expect(log.some((r) => r.method === 'POST' && r.path === '/pacientes/novo')).toBe(true);
-	expect(log.some((r) => r.method === 'GET' && r.path === patientPath)).toBe(true);
-	expect(await (await admin.get(`/usuarios/${id}`)).text()).toContain('Gravação · /pacientes/novo');
+	// Writes are not listed anywhere (the access record was removed on 2026-12-22)
+	expect(await (await admin.get(`/usuarios/${id}`)).text()).not.toContain('Gravação ·');
 
 	// Excluir agora: the test doctor and all of its data are gone from the database
 	html = await (await admin.post(`/usuarios/${id}?/deleteTest`, { form: {} })).text();
 	expect(html).toContain('excluído, com todos os dados');
 	expect(await db()`select 1 from users where id = ${id}`).toHaveLength(0);
 	expect(await db()`select 1 from patients where doctor_id = ${id}`).toHaveLength(0);
-	expect(await db()`select 1 from admin_access_events where user_id = ${id}`).toHaveLength(0);
+	expect(await db()`select 1 from encounters where doctor_id = ${id}`).toHaveLength(0);
 	// Still "inside" it: the next request says it is gone
 	response = await admin.get(patientPath);
 	expect(response.status()).toBe(410);

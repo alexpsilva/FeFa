@@ -2,7 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
 import { clearViewAs, VIEW_AS_COOKIE } from '#lib/server/auth/session.ts';
 import { isUuid } from '#lib/server/records.ts';
-import { adminAccessLog, getUser } from '#lib/server/users.ts';
+import { getUser } from '#lib/server/users.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, cookies }) => {
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ params, cookies }) => {
 	if (!user) error(404, 'Usuário não encontrado.');
 	// "Ver como" starts only from the user's page (a form, never a link), which sets the cookie
 	if (user.role !== 'doctor' || cookies.get(VIEW_AS_COOKIE) !== user.id) redirect(303, `/usuarios/${user.id}`);
-	return { user, accessLog: await adminAccessLog(db, user.id, 20) };
+	return { user };
 };
 
 export const actions: Actions = {

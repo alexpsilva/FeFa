@@ -6,8 +6,7 @@
 	let { data, children } = $props();
 </script>
 
-<!-- In "Ver como" nothing is preloaded on hover, so the access record lists only pages the admin opened -->
-<div class="flex min-h-dvh flex-col" data-sveltekit-preload-data={data.viewAs ? 'off' : 'hover'}>
+<div class="flex min-h-dvh flex-col">
 	{#if data.viewAs}
 		<div
 			class={[

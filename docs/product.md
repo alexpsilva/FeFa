@@ -12,11 +12,11 @@ FeFa is intended for doctors practicing in Brazil. The first interface is in Bra
 
 - **Users and profiles:** Everyone who signs in is a user ("usuário") with a profile. The first release has two profiles, doctor and admin; others (for example receptionist) may come later.
 - **Doctor:** The primary and only clinical user for the first release. Doctors are added by an admin, and multiple doctors are supported from launch. Each has an account and owns a private set of patient records.
-- **Admin:** Manages user accounts on the Usuários screen (adds doctors, edits name and email, deactivates and reactivates access) and owns no patients. Admins are added only directly in the database. An admin may read a doctor's records only in the read-only "Ver como" mode, where nothing can be saved and every page opened is recorded ([decision 0004](decisions/0004-users-admin.md)). To test the doctor flows, an admin creates test doctors and uses them with "Entrar como", with full doctor permissions; test doctors are deleted for good, with all their data, 7 days after creation ([decision 0005](decisions/0005-test-doctors.md)).
+- **Admin:** Manages user accounts on the Usuários screen (adds doctors, edits name and email, deactivates and reactivates access) and owns no patients. Admins are added only directly in the database. An admin may read a doctor's records only in the read-only "Ver como" mode, where nothing can be saved ([decision 0004](decisions/0004-users-admin.md)). To test the doctor flows, an admin creates test doctors and uses them with "Entrar como", with full doctor permissions; test doctors are deleted for good, with all their data, 7 days after creation ([decision 0005](decisions/0005-test-doctors.md)).
 - **Operator:** The product owner handles, outside the app, adding admins, account recovery and restoration of soft-deleted records.
 - **Patient:** The subject of a record, not an application user in the first release.
 - The same person may appear in separate doctors' private patient lists. No cross-doctor search, sharing, or clinic workspace is planned for the first release.
-- Admin access to clinical data is limited to the read-only, recorded "Ver como" mode (decided 2026-12-19, [decision 0004](decisions/0004-users-admin.md)). Any other access by admins or support needs a new product and privacy decision.
+- Admin access to clinical data is limited to the read-only "Ver como" mode (decided 2026-12-19; since 2026-12-22 the pages opened there are no longer recorded, [decision 0004](decisions/0004-users-admin.md)). Any other access by admins or support needs a new product and privacy decision.
 
 ## First-release scope
 

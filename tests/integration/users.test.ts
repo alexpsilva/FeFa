@@ -5,10 +5,8 @@ import { issueRefreshToken, rotateRefreshToken } from '../../src/lib/server/auth
 import { findActiveUser, findActiveUserByEmail, findDoctor } from '../../src/lib/server/auth/accounts';
 import { searchMedications } from '../../src/lib/server/prescriptions';
 import {
-	adminAccessLog,
 	createDoctor as createDoctorAccount,
 	listUsers,
-	logAdminAccess,
 	setDoctorActive,
 	updateDoctor,
 	userHistory
@@ -149,20 +147,5 @@ describe('account checks used on every request', () => {
 		expect(await searchMedications(db, admin.id, 'losartana')).toEqual([]);
 		await db.update(users).set({ active: false }).where(eq(users.id, doctor.id));
 		expect(await searchMedications(db, doctor.id, 'losartana')).toEqual([]);
-	});
-});
-
-describe('record of admin access to clinical data', () => {
-	it('keeps every page an admin opened, newest first, with the admin name', async () => {
-		const admin = await createAdmin(db, { name: 'Admin Fictício' });
-		const doctor = await createDoctor(db);
-		const other = await createDoctor(db);
-		await logAdminAccess(db, admin.id, doctor.id, '/pacientes');
-		await new Promise((r) => setTimeout(r, 5));
-		await logAdminAccess(db, admin.id, doctor.id, '/pacientes/abc');
-		const log = await adminAccessLog(db, doctor.id);
-		expect(log.map((e) => e.path)).toEqual(['/pacientes/abc', '/pacientes']);
-		expect(log[0].adminName).toBe('Admin Fictício');
-		expect(await adminAccessLog(db, other.id)).toEqual([]);
 	});
 });
