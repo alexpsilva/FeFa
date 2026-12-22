@@ -1,6 +1,6 @@
 # Ideas for later
 
-Status: ideas only, recorded 2026-12-18. None of them is part of the first release or of the SvelteKit migration. Each needs a product decision in [product.md](product.md) (and a privacy review, since they move clinical content) before it is built.
+Status: ideas only, recorded from 2026-12-18 on. None of them is part of the first release or of the SvelteKit migration. Each needs a product decision in [product.md](product.md) (and a privacy review, since they move clinical content) before it is built.
 
 1. **Import earlier records from Google Drive.** Let a doctor pull a patient's previous records that they already keep in Google Docs or as images in Google Drive into that patient's history.
 2. **Create an encounter from a photo.** Instead of typing, the doctor uploads a photo (for example of a handwritten note), the text is extracted from the image, and the encounter form is filled in for the doctor to review and save.
@@ -9,3 +9,10 @@ Points to settle before either is built: the first release currently excludes fi
 
 3. **Print or export the prescription.** Export the prescription at a given moment as PDF or send it straight to print, using a template each doctor configures once (header with the doctor's name, footer with phone and address). Recorded 2026-12-18; see [decision 0003](decisions/0003-prescription.md). Built on 2026-12-21 with an image template marked by the doctor instead of a header and footer: see [decision 0006](decisions/0006-prescription-export.md).
 4. **Self sign-up.** A landing page where people create their own FeFa account and manage it themselves. Recorded 2026-12-22 as a future idea only; until then the admin creates every account ([decision 0007](decisions/0007-password-login.md)).
+5. **From a doctor and their patients to a practice ("consultório").** Recorded 2026-12-22 from Alex's own description, as future ideas only: nothing here is planned work and nothing needs action now. Today FeFa is one doctor and their patients. The idea is to grow that into the practice where the doctor works, with other profiles besides the doctor:
+   - **Profiles in the practice.** For example a secretary who only has access to appointment scheduling, or an accountant who only has access to the practice's accounting. The practice owner has access to every part and manages these other users.
+   - **Appointment scheduling.** An interface similar to Google Calendar to book consultations and manage when each one happens. The encounter, the prescription and everything we already have would then be attached to an appointment that was already booked, instead of the doctor typing the date by hand.
+   - **Accounting.** Issuing invoices ("nota fiscal"), possibly integrated with the government's API so it is easy to do inside FeFa; billing patients; and possibly health insurance ("plano de saúde"). For insurance we first need to understand the bureaucratic steps a doctor goes through when a patient asks to be seen through their plan, until the doctor is eventually paid, and then help the doctor manage those steps.
+   - **First thought on the interface.** Each of these as its own tab, next to the encounter tab we are building now.
+
+   Points to settle before any of this is built: [product.md](product.md) currently leaves scheduling, billing, staff roles, shared clinic records and insurance out of the first release, so each part needs a product decision first; how a practice fits with the rule that each doctor's records stay isolated from every other doctor's, and what each profile in a practice may see; and, for invoices and insurance, which government and insurer processes and APIs apply.
