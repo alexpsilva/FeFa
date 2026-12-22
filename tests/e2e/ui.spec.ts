@@ -107,6 +107,56 @@ test('a doctor starts a medication from the catalog suggestions', async ({ page 
 	await expectNoSidewaysScroll(page);
 });
 
+test('a consultation that started a medication opens for editing, and a dose change shows old and new', async ({ page }) => {
+	await signIn(page);
+	await page.getByRole('link', { name: '+ Novo paciente' }).click();
+	await page.getByLabel('Nome').fill(uniqueName('Dose'));
+	await page.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await page.getByRole('link', { name: '+ Nova consulta' }).click();
+	await page.getByLabel('Data da consulta').fill('2026-05-01');
+	await page.getByRole('button', { name: '+ Adicionar medicamento' }).click();
+	await page.getByLabel('Medicamento', { exact: true }).fill('Remédio Fictício');
+	await page.getByLabel('Posologia').fill('1x semana');
+	await page.getByLabel('Receitado por outro médico (o paciente já tomava)').check();
+	await page.getByRole('button', { name: 'Salvar consulta' }).click();
+	await expect(page.getByRole('status')).toContainText('Consulta registrada.');
+
+	// Opened from the list (in the page) and straight from its address (from the server)
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.getByRole('link', { name: 'Editar consulta de 01/05/2026' }).click();
+	await expect(page.getByRole('heading', { name: 'Editar consulta' })).toBeVisible();
+	await expect(page.getByLabel('Medicamento', { exact: true })).toHaveValue('Remédio Fictício');
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Editar consulta' })).toBeVisible();
+	await page.getByRole('button', { name: '+ Adicionar medicamento' }).click();
+	await expect(page.getByLabel('Medicamento', { exact: true })).toHaveCount(2);
+	expect(errors).toEqual([]);
+
+	// A later consultation changes the dose (leaving the edit page drops the empty row)
+	page.on('dialog', (dialog) => dialog.accept());
+	await page.getByRole('link', { name: /←/ }).click();
+	await page.getByRole('link', { name: '+ Nova consulta' }).click();
+	await page.getByLabel('Data da consulta').fill('2026-06-01');
+	await page.getByText('Alterar dose').click();
+	await page.getByTestId('current-prescription-form').getByLabel('Posologia').fill('3x semana');
+	await page.getByRole('button', { name: 'Salvar consulta' }).click();
+	await expect(page.getByTestId('prescription-changes').first()).toHaveText('Remédio Fictício: 1x semana → 3x semana');
+});
+
+test('messages close by themselves after 10 seconds', async ({ page }) => {
+	await page.clock.install();
+	await signIn(page);
+	await page.getByRole('link', { name: '+ Novo paciente' }).click();
+	await page.getByLabel('Nome').fill(uniqueName('Aviso'));
+	await page.getByRole('button', { name: 'Cadastrar paciente' }).click();
+	await expect(page.getByRole('status')).toContainText('Paciente cadastrado.');
+	await page.clock.runFor(9_000);
+	await expect(page.getByRole('status')).toBeVisible();
+	await page.clock.runFor(1_500);
+	await expect(page.getByTestId('flash')).toHaveCount(0);
+});
+
 test('a doctor marks the areas of a prescription template and downloads a prescription', async ({ page, baseURL, playwright }) => {
 	// A doctor of its own, so other tests' templates never get in the way
 	const email = uniqueEmail('modelo');

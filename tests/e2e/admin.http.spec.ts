@@ -111,7 +111,7 @@ test('admin accounts cannot be changed on the screen, not even the admin’s own
 	expect(row).toEqual({ name: ADMIN.name, email: ADMIN.email, active: true });
 });
 
-test('"Ver como": the admin sees exactly the doctor’s records, cannot write, and every page is recorded', async ({ signIn }) => {
+test('"Ver como": the admin sees exactly the doctor’s records, cannot write, and every page is recorded', async ({ signIn, baseURL }) => {
 	const doctorA = await signIn(DOCTOR_A.email);
 	const doctorB = await signIn(DOCTOR_B.email);
 	const nameA = uniqueName('VerComo');
@@ -153,18 +153,34 @@ test('"Ver como": the admin sees exactly the doctor’s records, cannot write, a
 		[`${encounterA}?/save`, { occurredOn: '2026-02-01', note: 'trocado' }],
 		[`${encounterA}?/delete`, {}]
 	];
+	// A refusal is expected, not an error: back to the form's page, which shows why in red
 	for (const [path, form] of writes) {
-		const refused = await admin.post(path, { form });
-		expect(refused.status(), path).toBe(403);
-		expect(await refused.text(), path).toContain('somente leitura');
+		const refused = await admin.post(path, { form, maxRedirects: 0 });
+		expect(refused.status(), path).toBe(303);
+		const back = refused.headers()['location'];
+		expect(back, path).toBe(path.split('?')[0]);
+		const shown = await admin.get(back);
+		expect(shown.status(), path).toBe(200);
+		const html = await shown.text();
+		expect(html, path).toContain('role="alert"');
+		expect(html, path).toContain('somente leitura');
+		expect(html, path).not.toContain('Algo deu errado');
 	}
-	// The same through JavaScript forms: the page gets an error result to show
+	// The same through JavaScript forms: the page gets a redirect result back to where it was
 	const enhanced = await admin.post('/pacientes/novo', {
 		form: { name: refusedName, phones: '' },
-		headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }
+		headers: { accept: 'application/json', 'x-sveltekit-action': 'true', referer: `${baseURL}/pacientes/novo` }
 	});
-	expect(enhanced.status()).toBe(403);
-	expect(await enhanced.json()).toMatchObject({ type: 'error', error: { message: expect.stringContaining('somente leitura') } });
+	expect(enhanced.status()).toBe(200);
+	expect(await enhanced.json()).toEqual({ type: 'redirect', status: 303, location: '/pacientes/novo' });
+	expect(await (await admin.get('/pacientes/novo')).text()).toContain('somente leitura');
+	// A page elsewhere than the doctor's own FeFa is never where a refusal leads
+	const fromAdmin = await admin.post('/pacientes/novo', {
+		form: { name: refusedName, phones: '' },
+		headers: { referer: `${baseURL}/usuarios` },
+		maxRedirects: 0
+	});
+	expect(fromAdmin.headers()['location']).toBe('/pacientes/novo');
 	expect(await db()`select 1 from patients where name = ${refusedName}`).toHaveLength(0);
 	const [kept] = await db()`select name, deleted_at from patients where id = ${patientA.split('/').pop()!}`;
 	expect(kept).toEqual({ name: nameA, deleted_at: null });

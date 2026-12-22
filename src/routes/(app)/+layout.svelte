@@ -44,7 +44,7 @@
 	</header>
 
 	<main class="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:pt-6">
-		<Flash message={data.flash} />
+		<Flash flash={data.flash} />
 		{@render children()}
 	</main>
 </div>

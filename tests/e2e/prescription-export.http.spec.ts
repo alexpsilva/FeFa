@@ -118,12 +118,13 @@ test('"Ver como": the admin can open the doctor’s issued PDFs but cannot expor
 	const html = await (await admin.get(patientUrl)).text();
 	expect(html).toContain('Receitas emitidas');
 	expect(html).not.toContain('Baixar PDF');
-	expect((await admin.post(`${patientUrl}?/exportar`, { form: { modo: 'baixar' }, maxRedirects: 0 })).status()).toBe(403);
+	expect((await admin.post(`${patientUrl}?/exportar`, { form: { modo: 'baixar' }, maxRedirects: 0 })).status()).toBe(303);
 	expect(
 		(
 			await admin.post('/modelo-receita', {
-				multipart: { image: { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from(whitePng(420, 595)) }, paper: 'A5', fontSize: '12', areas: AREAS }
+				multipart: { image: { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from(whitePng(420, 595)) }, paper: 'A5', fontSize: '12', areas: AREAS },
+				maxRedirects: 0
 			})
 		).status()
-	).toBe(403);
+	).toBe(303);
 });
