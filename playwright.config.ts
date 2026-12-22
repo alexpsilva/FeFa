@@ -13,7 +13,14 @@ export default defineConfig({
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 1 : 0,
 	reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-	use: { baseURL, trace: 'retain-on-failure', locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' },
+	use: {
+		baseURL,
+		trace: 'retain-on-failure',
+		locale: 'pt-BR',
+		timezoneId: 'America/Sao_Paulo',
+		// For machines where Playwright cannot download its own browser: any recent Chromium
+		...(env.E2E_CHROMIUM_PATH ? { launchOptions: { executablePath: env.E2E_CHROMIUM_PATH } } : {})
+	},
 	projects: [
 		// Talks to the server over HTTP only, without a browser: runs anywhere
 		{

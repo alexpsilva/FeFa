@@ -46,6 +46,10 @@
 			<h1 class="text-slate-600">Prontuário dos seus pacientes</h1>
 		</div>
 
+		{#if data.flash}
+			<p role="status" class="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{data.flash}</p>
+		{/if}
+
 		{#if form?.error}
 			<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.error}</p>
 		{/if}
@@ -62,5 +66,33 @@
 		{:else}
 			<p class="text-center text-sm text-slate-600">O login com Google ainda não foi configurado neste ambiente.</p>
 		{/if}
+
+		<div class="flex items-center gap-3 text-xs text-slate-500" aria-hidden="true">
+			<span class="h-px flex-1 bg-slate-200"></span>ou entre com e-mail e senha<span class="h-px flex-1 bg-slate-200"></span>
+		</div>
+
+		<form method="POST" action="?/senha" class="space-y-4">
+			<input type="hidden" name="next" value={data.next} />
+			<div>
+				<label class="label" for="login-email">E-mail</label>
+				<input
+					class="field"
+					id="login-email"
+					name="email"
+					type="email"
+					inputmode="email"
+					autocapitalize="none"
+					autocomplete="username"
+					required
+					value={form && 'email' in form ? form.email : ''}
+				/>
+			</div>
+			<div>
+				<label class="label" for="login-password">Senha</label>
+				<input class="field" id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="128" />
+			</div>
+			<button class="btn-primary w-full" type="submit">Entrar</button>
+			<p class="text-center text-xs text-slate-500">Esqueceu a senha ou ainda não tem uma? Peça ao administrador um link para definir a senha.</p>
+		</form>
 	</div>
 </main>

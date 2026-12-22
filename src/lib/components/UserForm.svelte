@@ -34,7 +34,7 @@
 		<FieldError id="user-name-error" message={errors.name} />
 	</div>
 	<div>
-		<label class="label" for="user-email">E-mail da conta Google</label>
+		<label class="label" for="user-email">E-mail</label>
 		<input
 			class="field"
 			id="user-email"
@@ -48,7 +48,7 @@
 			aria-invalid={errors.email ? 'true' : undefined}
 			aria-describedby={errors.email ? 'user-email-error' : 'user-email-hint'}
 		/>
-		<p id="user-email-hint" class="mt-1 text-sm text-slate-500">A pessoa entra no FeFa com o Google usando este e-mail.</p>
+		<p id="user-email-hint" class="mt-1 text-sm text-slate-500">A pessoa entra no FeFa com o Google usando este e-mail, ou com este e-mail e uma senha definida pelo link que você gera aqui.</p>
 		<FieldError id="user-email-error" message={errors.email} />
 	</div>
 	<div class="flex flex-col gap-3 sm:flex-row">

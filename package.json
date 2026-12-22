@@ -18,6 +18,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
+		"db:seed": "node --env-file-if-exists=.env scripts/seed-local.js",
 		"db:local": "node --env-file-if-exists=.env scripts/local-db.js",
 		"catalog:migration": "node scripts/catalog-migration.js",
 		"test": "npm run test:unit && npm run test:integration",
@@ -28,6 +29,7 @@
 		"vercel-build": "node scripts/migrate.js && vite build"
 	},
 	"dependencies": {
+		"@node-rs/argon2": "^2.2.2",
 		"drizzle-orm": "^0.45.4",
 		"google-auth-library": "^11.4.1",
 		"jose": "^6.3.1",

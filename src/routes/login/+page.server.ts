@@ -2,7 +2,10 @@ import { fail, redirect } from '@sveltejs/kit';
 import { config, getDb } from '#lib/server/config.ts';
 import { verifyGoogleCredential } from '#lib/server/auth/google.ts';
 import { findActiveUserByEmail } from '#lib/server/auth/accounts.ts';
+import { signInWithPassword } from '#lib/server/auth/password-login.ts';
 import { startSession } from '#lib/server/auth/session.ts';
+import { takeFlash } from '#lib/server/flash.ts';
+import { formatTime } from '#lib/format.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Only same-site paths are allowed after sign-in. */
@@ -11,20 +14,40 @@ function safeNext(value: FormDataEntryValue | string | null): string {
 	return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
 }
 
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load: PageServerLoad = ({ locals, url, cookies }) => {
 	if (locals.userId) redirect(303, safeNext(url.searchParams.get('next')));
 	return {
 		googleClientId: config.googleClientId,
-		next: safeNext(url.searchParams.get('next'))
+		next: safeNext(url.searchParams.get('next')),
+		flash: takeFlash(cookies)
 	};
 };
 
 const NOT_ALLOWED =
 	'Esta conta não tem acesso ao FeFa. Se você recebeu um convite, entre com o e-mail convidado.';
 
-// Google is the only way to sign in, in every environment: there is no other sign-in path to
-// forget about. Tests create their sessions directly in the test database instead.
+const WRONG_PASSWORD = 'E-mail ou senha incorretos.';
+
+// Two ways to sign in, the same in every environment (production included): Google, and email
+// with a password set through a link an admin generated (Alex, 2026-12-22). There is no other
+// sign-in path to forget about.
 export const actions: Actions = {
+	senha: async ({ request, cookies, getClientAddress }) => {
+		const form = await request.formData();
+		const email = String(form.get('email') ?? '');
+		const password = String(form.get('password') ?? '');
+		const result = await signInWithPassword(getDb(), email, password, getClientAddress());
+		if (result.kind === 'blocked') {
+			return fail(429, {
+				email,
+				error: `Muitas tentativas com senha errada. Tente de novo a partir das ${formatTime(result.until)}, ou entre com o Google.`
+			});
+		}
+		if (result.kind === 'invalid') return fail(401, { email, error: WRONG_PASSWORD });
+		await startSession(cookies, result.userId);
+		redirect(303, safeNext(form.get('next')));
+	},
+
 	google: async ({ request, cookies }) => {
 		const form = await request.formData();
 		const credential = form.get('credential');

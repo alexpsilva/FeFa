@@ -43,6 +43,13 @@
       "when": 1797897748794,
       "tag": "0005_prescription_export",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797899027517,
+      "tag": "0006_password_login",
+      "breakpoints": true
     }
   ]
 }

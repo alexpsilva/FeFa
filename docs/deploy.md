@@ -27,4 +27,4 @@ Status: chosen 2026-12-18 (Alex). Not live yet; the account steps below are the 
 
 - Preview database branches start as a copy of Neon's default branch. Once production holds real patients, previews must branch from a schema-only or empty branch instead, so real records never reach a preview.
 - Turn on Vercel Deployment Protection for previews, check Neon's backup and restore window, and rehearse a restore (see [0001](decisions/0001-foundation.md)).
-- Google is the only sign-in in every environment; there is no development sign-in to keep switched off.
+- The same two sign-ins exist in every environment: Google, and email with a password set through an admin's one-time link ([decision 0007](decisions/0007-password-login.md)). There is no development sign-in to keep switched off; `npm run db:seed` refuses any database that is not local.

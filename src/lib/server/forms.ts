@@ -263,7 +263,7 @@ const userSchema = z.object({
 		.string()
 		.trim()
 		.toLowerCase()
-		.min(1, 'Informe o e-mail da conta Google.')
+		.min(1, 'Informe o e-mail.')
 		.max(320, 'E-mail longo demais.')
 		.pipe(z.email('E-mail inválido.'))
 });
