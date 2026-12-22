@@ -64,6 +64,20 @@
       "when": 1797906830878,
       "tag": "0008_drop_admin_access_events",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797963077881,
+      "tag": "0009_medication_brands",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797963538178,
+      "tag": "0010_medication_catalog",
+      "breakpoints": true
     }
   ]
 }

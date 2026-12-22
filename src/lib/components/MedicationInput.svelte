@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Text field for a medication name with suggestions from the catalog and the doctor's own
-	// medications. Without JavaScript it is a plain text field: the server matches the typed name
-	// or registers it as a new medication for this doctor.
+	// medications, found by name or, for the catalog, by brand name (shown next to the name; picking
+	// it fills in the catalog name). Without JavaScript it is a plain text field: the server matches
+	// the typed name or registers it as a new medication for this doctor.
 	let {
 		name,
 		value = '',
@@ -16,7 +17,7 @@
 	let text = $state(value);
 	// svelte-ignore state_referenced_locally
 	let pickedId = $state(medicationId);
-	let suggestions: { id: string; name: string }[] = $state([]);
+	let suggestions: { id: string; name: string; brand: string | null }[] = $state([]);
 	let open = $state(false);
 	let active = $state(-1);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,6 +123,7 @@
 					}}
 				>
 					{suggestion.name}
+					{#if suggestion.brand}<span class="text-slate-500"> ({suggestion.brand})</span>{/if}
 				</li>
 			{/each}
 			{#if trimmed && !exact}
