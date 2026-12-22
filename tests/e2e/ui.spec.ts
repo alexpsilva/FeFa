@@ -107,7 +107,7 @@ test('a doctor starts a medication from the catalog suggestions', async ({ page 
 	await expectNoSidewaysScroll(page);
 });
 
-test('a doctor marks the areas of a prescription template and downloads a prescription', async ({ page, baseURL }) => {
+test('a doctor marks the areas of a prescription template and downloads a prescription', async ({ page, baseURL, playwright }) => {
 	// A doctor of its own, so other tests' templates never get in the way
 	const email = uniqueEmail('modelo');
 	await db()`insert into users (name, email) values ('Dra. Modelo Teste', ${email})`;
@@ -134,16 +134,21 @@ test('a doctor marks the areas of a prescription template and downloads a prescr
 	await page.getByRole('button', { name: 'Salvar modelo' }).click();
 	await expect(page.getByRole('status')).toContainText('Modelo de receita salvo.');
 
-	// A patient with one medication, then "Baixar PDF" on the current prescription
-	const headers = { origin: baseURL! };
-	const created = await page.request.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '' }, headers });
+	// A patient with one medication (sent as plain forms, like the HTTP tests), then "Baixar PDF"
+	// on the current prescription
+	const api = await playwright.request.newContext({
+		baseURL,
+		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
+		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
+	});
+	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '' } });
 	const patientUrl = new URL(created.url()).pathname;
 	expect(patientUrl).toMatch(/^\/pacientes\/[0-9a-f-]{36}$/);
-	const encounter = await page.request.post(`${patientUrl}/consultas/nova`, {
-		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' },
-		headers
+	const encounter = await api.post(`${patientUrl}/consultas/nova`, {
+		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' }
 	});
 	expect(new URL(encounter.url()).pathname).toBe(patientUrl);
+	await api.dispose();
 	await page.goto(patientUrl);
 	const prescription = page.getByTestId('current-prescription');
 	await expect(prescription).toContainText('Remédio Fictício 10 mg');
