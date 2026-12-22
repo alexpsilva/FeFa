@@ -8,11 +8,12 @@
 //      doctor permissions for a test doctor ("Entrar como"). Every page opened and every write
 //      in these modes is recorded.
 // Record queries then filter by locals.doctorId (see src/lib/server/records.ts).
-import { error, json, redirect, type RequestEvent } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { getDb } from '#lib/server/config.ts';
 import { findActiveUser, findDoctor } from '#lib/server/auth/accounts.ts';
 import { clearSession, clearViewAs, resolveSession, VIEW_AS_COOKIE } from '#lib/server/auth/session.ts';
+import { setFlash } from '#lib/server/flash.ts';
 import { logAdminAccess } from '#lib/server/users.ts';
 
 type Area = 'clinical' | 'admin' | 'home' | 'public';
@@ -41,17 +42,31 @@ function toLogin(event: RequestEvent): never {
 }
 
 /**
- * Refuses a write in "Ver como". A form sent by JavaScript (use:enhance) gets an action result,
- * so the page shows the message; any other request gets the error page.
+ * Refuses a write in "Ver como". The refusal is expected, so it is not an error page: the admin
+ * goes back to the page they were on and sees the reason in a red message (Alex, 2026-12-21).
+ * Nothing runs: the form action never starts.
  */
-function refuseWrite(event: RequestEvent): Response {
-	if (event.request.headers.get('x-sveltekit-action') === 'true') {
-		return json({ type: 'error', status: 403, error: { message: READ_ONLY } }, { status: 403 });
-	}
-	error(403, READ_ONLY);
+function refuseWrite(event: RequestEvent): never {
+	setFlash(event.cookies, READ_ONLY, 'error');
+	// SvelteKit answers a form sent by JavaScript (use:enhance) with a redirect action result
+	redirect(303, backTo(event));
 }
 
-async function authorize(event: RequestEvent): Promise<Response | void> {
+/** The page a refused form came from, if it is one of FeFa's own clinical pages; else that form's own page. */
+function backTo(event: RequestEvent): string {
+	const referer = event.request.headers.get('referer');
+	if (referer) {
+		try {
+			const from = new URL(referer);
+			if (from.origin === event.url.origin && !from.pathname.startsWith('/usuarios')) return from.pathname + from.search;
+		} catch {
+			// not an address: use the form's page
+		}
+	}
+	return event.url.pathname;
+}
+
+async function authorize(event: RequestEvent): Promise<void> {
 	const { locals, cookies } = event;
 	const area = areaOf(event.route.id);
 	if (area === 'public') return;
@@ -102,7 +117,7 @@ async function authorize(event: RequestEvent): Promise<Response | void> {
 	}
 	// Only a test doctor may be changed ("Entrar como"); a real doctor is read-only
 	const canWrite = doctor.testExpiresAt !== null;
-	if (!canWrite && !isRead(event)) return refuseWrite(event);
+	if (!canWrite && !isRead(event)) refuseWrite(event);
 
 	locals.doctorId = doctor.id;
 	locals.viewAs = { doctor, canWrite };
@@ -117,8 +132,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.doctorId = null;
 	event.locals.viewAs = null;
 
-	const refused = await authorize(event);
-	const response = refused ?? (await resolve(event));
+	await authorize(event);
+	const response = await resolve(event);
 
 	// Only the admin's own "Ver como" screen may show these pages in a frame, and FeFa's own pages
 	// may frame a prescription PDF to print it

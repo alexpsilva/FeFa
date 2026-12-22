@@ -69,7 +69,35 @@ test('"Ver como" shows the doctor’s own FeFa, read-only', async ({ page, isMob
 	await frame.getByRole('link', { name: '+ Novo paciente' }).click();
 	await frame.getByLabel('Nome').fill(uniqueName('Proibido'));
 	await frame.getByRole('button', { name: 'Cadastrar paciente' }).click();
-	await expect(frame.getByText('somente leitura')).toBeVisible();
+	// An expected refusal: a red message on the same page, not the error page
+	await expect(frame.getByRole('alert')).toContainText('somente leitura');
+	await expect(frame.getByRole('heading', { name: 'Novo paciente' })).toBeVisible();
+	await expect(frame.getByText('Algo deu errado')).toHaveCount(0);
+
+	// From an error page inside the frame, "Voltar ao início" stays in the doctor's FeFa
+	await frame.locator('body').evaluate(() => {
+		const a = document.createElement('a');
+		a.href = '/pacientes/00000000-0000-4000-8000-000000000000';
+		a.textContent = 'paciente que não existe';
+		document.querySelector("main")!.prepend(a);
+	});
+	await frame.getByText('paciente que não existe').click();
+	await expect(frame.getByText('Não encontramos esta página.')).toBeVisible();
+	await frame.getByRole('link', { name: 'Voltar ao início' }).click();
+	await expect(frame.getByRole('heading', { name: 'Pacientes' })).toBeVisible();
+	await expect(page.getByTestId('view-as-screen')).toBeVisible();
+
+	// A page that is not the doctor's opens in the whole window, never nested in the frame
+	await frame.locator('body').evaluate(() => {
+		const a = document.createElement('a');
+		a.href = '/usuarios';
+		a.textContent = 'ir para usuários';
+		document.querySelector("main")!.prepend(a);
+	});
+	await frame.getByText('ir para usuários').click();
+	await expect(page).toHaveURL(/\/usuarios$/);
+	await expect(page.getByRole('heading', { name: 'Usuários', exact: true })).toBeVisible();
+	await expect(page.locator('iframe')).toHaveCount(0);
 });
 
 test('"Entrar como" on a test doctor works like the doctor’s own FeFa, then "Excluir agora" removes it', async ({ page }) => {

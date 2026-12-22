@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	changesAt,
+	describeChange,
 	currentPrescription,
 	encounterPrescription,
 	itemsOutOfOrder,
@@ -118,5 +119,34 @@ describe('encounter dates', () => {
 		expect(itemsOutOfOrder(timeline)).toEqual([]);
 		const moved: Timeline = { ...timeline, encounters: [enc('e1', '2026-04-01'), enc('e2', '2026-03-05'), enc('e3', '2026-06-20')] };
 		expect(names(itemsOutOfOrder(moved))).toEqual(['Medicamento A', 'Medicamento B']);
+	});
+});
+
+describe('describeChange', () => {
+	const item = (medicationName: string, dosage: string | null, endsOn: string | null = null) => ({ medicationName, dosage, endsOn });
+
+	it('shows the old and the new dosage of the same medication', () => {
+		expect(describeChange(item('rivotril', '1x semana'), item('rivotril', '3x semana'))).toBe('rivotril: 1x semana → 3x semana');
+	});
+
+	it('says when a side has no dosage', () => {
+		expect(describeChange(item('rivotril', null), item('rivotril', '3x semana'))).toBe('rivotril: sem posologia → 3x semana');
+		expect(describeChange(item('rivotril', '1x dia'), item('rivotril', '  '))).toBe('rivotril: 1x dia → sem posologia');
+	});
+
+	it('includes the planned last day when it changes', () => {
+		expect(describeChange(item('suco verde', '1x por mês'), item('suco verde', '1x por mês', '2027-10-10'))).toBe(
+			'suco verde: 1x por mês → 1x por mês até 10/10/2027'
+		);
+	});
+
+	it('names both medications when one replaces the other', () => {
+		expect(describeChange(item('Dipirona', '1x dia'), item('Paracetamol', '2x dia'))).toBe('Dipirona (1x dia) → Paracetamol (2x dia)');
+		expect(describeChange(item('Dipirona', null), item('Paracetamol', '2x dia'))).toBe('Dipirona → Paracetamol (2x dia)');
+		expect(describeChange(item('Losartana 50 mg', '1x dia'), item('Losartana 100 mg', '1x dia'))).toBe('Losartana 50 mg → Losartana 100 mg');
+	});
+
+	it('still says something when nothing it shows changed', () => {
+		expect(describeChange(item('rivotril', '1x dia'), item('rivotril', '1x dia'))).toBe('rivotril: alterado');
 	});
 });

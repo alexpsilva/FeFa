@@ -5,6 +5,8 @@
 // for a time-limited treatment, until its planned last day). Encounters are ordered by their date
 // and then by when they were recorded, so two encounters on the same day keep a stable order.
 
+import { formatDate } from '#lib/format.ts';
+
 export type TimelineEncounter = { id: string; occurredOn: string; createdAt: Date };
 
 export type TimelineItem = {
@@ -162,4 +164,30 @@ export function encounterPrescription(
 		return { item, action: replacement ? 'change' : 'stop', replacement };
 	});
 	return { current, added: sortItems(startedHere.filter((i) => !i.replacesId)) };
+}
+
+type ChangeSide = Pick<TimelineItem, 'medicationName' | 'dosage' | 'endsOn'>;
+
+function regimen(item: ChangeSide): string {
+	const dosage = item.dosage?.trim() ?? '';
+	const until = item.endsOn ? `até ${formatDate(item.endsOn)}` : '';
+	return [dosage, until].filter(Boolean).join(' ');
+}
+
+/**
+ * One line for a dose or medication change in the consultation list, old → new (Alex,
+ * 2026-12-21): "rivotril: 1x semana → 3x semana", or with another medication
+ * "Dipirona (1x dia) → Paracetamol (2x dia)" ("Dipirona → Paracetamol" when the dosage stays).
+ */
+export function describeChange(from: ChangeSide, to: ChangeSide): string {
+	const before = regimen(from);
+	const after = regimen(to);
+	if (from.medicationName === to.medicationName) {
+		if (before === after) return `${to.medicationName}: alterado`;
+		return `${to.medicationName}: ${before || 'sem posologia'} → ${after || 'sem posologia'}`;
+	}
+	// Another medication with the same dosage: the names say it all
+	if (before === after) return `${from.medicationName} → ${to.medicationName}`;
+	const side = (name: string, text: string) => (text ? `${name} (${text})` : name);
+	return `${side(from.medicationName, before)} → ${side(to.medicationName, after)}`;
 }

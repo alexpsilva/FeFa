@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
+	import Flash from '#lib/components/Flash.svelte';
 
 	let { data, form } = $props();
 
@@ -46,9 +47,7 @@
 			<h1 class="text-slate-600">Prontuário dos seus pacientes</h1>
 		</div>
 
-		{#if data.flash}
-			<p role="status" class="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{data.flash}</p>
-		{/if}
+		<Flash flash={data.flash} />
 
 		{#if form?.error}
 			<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.error}</p>

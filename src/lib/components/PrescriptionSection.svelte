@@ -39,9 +39,11 @@
 	});
 
 	// Without JavaScript one empty row is always offered; with it, rows are added on demand.
+	// Key 0 belongs to that empty row, so the rows the form arrived with start at 1: two rows with
+	// the same key break the page as soon as it opens (a consultation that started a medication).
 	let mounted = $state(false);
 	// svelte-ignore state_referenced_locally
-	let added: (AddedRowValues & { key: number })[] = $state(values.added.map((row, key) => ({ ...row, key })));
+	let added: (AddedRowValues & { key: number })[] = $state(values.added.map((row, i) => ({ ...row, key: i + 1 })));
 	// svelte-ignore state_referenced_locally
 	let nextKey = values.added.length + 1;
 	onMount(() => (mounted = true));

@@ -13,7 +13,8 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => {
 			: null,
 		/** False in read-only "Ver como": the page hides its save buttons (the server refuses writes anyway). */
 		canWrite: !viewAs || viewAs.canWrite,
-		// Read-only "Ver como" saves nothing, so it has no messages; leave the admin's own for later
-		flash: viewAs && !viewAs.canWrite ? null : takeFlash(cookies)
+		// Read-only "Ver como" saves nothing: it shows only its refusals and leaves the admin's own
+		// confirmations for later
+		flash: takeFlash(cookies, viewAs && !viewAs.canWrite ? 'error' : undefined)
 	};
 };

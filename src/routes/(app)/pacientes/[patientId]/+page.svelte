@@ -2,6 +2,7 @@
 	import ExportPrescription from '#lib/components/ExportPrescription.svelte';
 	import Pagination from '#lib/components/Pagination.svelte';
 	import { formatAge, formatCpf, formatDate, formatDateLong, formatDateTime, formatPhone } from '#lib/format.ts';
+	import { describeChange } from '#lib/prescription.ts';
 
 	let { data, form } = $props();
 	const p = $derived(data.patient);
@@ -174,9 +175,7 @@
 								{/each}
 								{#each encounter.changes.changed as change (change.to.id)}
 									<li class="rounded-md bg-sky-50 px-2 py-1 text-sky-800">
-										{change.from.medicationName === change.to.medicationName
-											? `${change.to.medicationName}: nova posologia`
-											: `${change.from.medicationName} → ${change.to.medicationName}`}
+										{describeChange(change.from, change.to)}
 									</li>
 								{/each}
 								{#each encounter.changes.stopped as item (item.id)}
