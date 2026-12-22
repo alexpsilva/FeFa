@@ -1,0 +1,291 @@
+// Builds the prescription PDF on the server: the doctor's template image fills the page, and the
+// text goes only inside the areas the doctor marked on it. The text keeps the size the doctor
+// chose; a list that does not fit continues on another page with the same template.
+//
+// The layout (wrapping and pages) is pure and unit tested; renderPrescriptionPdf draws it with
+// pdf-lib.
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import type { PaperSize, TemplateArea, TemplateAreas } from './db/schema';
+
+/** Page sizes in PDF points (1/72 inch). */
+export const PAGE_SIZES: Record<PaperSize, { width: number; height: number }> = {
+	A4: { width: 595.28, height: 841.89 },
+	A5: { width: 419.53, height: 595.28 }
+};
+
+export const LINE_HEIGHT = 1.3;
+/** Space before each medication, as a share of a line. */
+const ITEM_GAP = 0.4;
+
+export type PrintedItem = {
+	medicationName: string;
+	dosage: string | null;
+	endsOn: string | null;
+	fromOtherDoctor: boolean;
+	otherDoctorName: string | null;
+};
+
+export type PrescriptionContent = {
+	patientName: string;
+	/** The printed date, already formatted (dd/mm/aaaa). */
+	date: string;
+	/** This doctor's medications. */
+	items: PrintedItem[];
+	/** Medications from other doctors; empty unless the doctor chose to include them. */
+	otherDoctorItems: PrintedItem[];
+};
+
+export type TemplateForPdf = {
+	image: Uint8Array;
+	imageType: 'image/jpeg' | 'image/png';
+	imageWidth: number;
+	imageHeight: number;
+	paper: PaperSize;
+	fontSize: number;
+	areas: TemplateAreas;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Layout
+
+export type Line = { text: string; bold: boolean; indent: number };
+/** Lines that should stay on the same page when they can (one medication, or a heading). */
+export type Block = { lines: Line[]; gapBefore: boolean };
+
+export type Measure = (text: string, bold: boolean) => number;
+
+/** Splits text into lines no wider than width, breaking very long words if needed. */
+export function wrapText(text: string, width: number, measure: Measure, bold = false): string[] {
+	const words = text.split(/\s+/).filter(Boolean);
+	if (words.length === 0) return [];
+	const lines: string[] = [];
+	let current = '';
+	const push = () => {
+		if (current) lines.push(current);
+		current = '';
+	};
+	for (let word of words) {
+		const candidate = current ? `${current} ${word}` : word;
+		if (measure(candidate, bold) <= width) {
+			current = candidate;
+			continue;
+		}
+		push();
+		// A single word wider than the line is cut into pieces that fit
+		while (measure(word, bold) > width && word.length > 1) {
+			let cut = word.length - 1;
+			while (cut > 1 && measure(word.slice(0, cut), bold) > width) cut -= 1;
+			lines.push(word.slice(0, cut));
+			word = word.slice(cut);
+		}
+		current = word;
+	}
+	push();
+	return lines;
+}
+
+function formatEndsOn(iso: string) {
+	const [y, m, d] = iso.split('-');
+	return `${d}/${m}/${y}`;
+}
+
+/** The medication list as blocks: one per medication, numbered, posology indented under it. */
+export function medicationBlocks(content: PrescriptionContent, width: number, measure: Measure, fontSize: number): Block[] {
+	const indent = fontSize * 1.5;
+	const blocks: Block[] = [];
+	let n = 0;
+	const itemBlock = (item: PrintedItem, other: boolean): Block => {
+		n += 1;
+		const lines: Line[] = [];
+		for (const text of wrapText(`${n}. ${item.medicationName}`, width, measure, true)) {
+			lines.push({ text, bold: true, indent: 0 });
+		}
+		const details: string[] = [];
+		if (item.dosage) details.push(...item.dosage.split(/\r?\n/));
+		if (item.endsOn) details.push(`Tomar até ${formatEndsOn(item.endsOn)}`);
+		if (other) details.push(item.otherDoctorName ? `Receitado por ${item.otherDoctorName}` : 'Receitado por outro médico');
+		for (const detail of details) {
+			for (const text of wrapText(detail, width - indent, measure)) lines.push({ text, bold: false, indent });
+		}
+		return { lines, gapBefore: true };
+	};
+	for (const item of content.items) blocks.push(itemBlock(item, false));
+	if (content.otherDoctorItems.length) {
+		const heading = wrapText('Em uso, receitados por outros médicos:', width, measure, true).map((text) => ({
+			text,
+			bold: true,
+			indent: 0
+		}));
+		// The heading stays with the first medication under it
+		const first = itemBlock(content.otherDoctorItems[0], true);
+		blocks.push({ lines: [...heading, ...first.lines], gapBefore: true });
+		for (const item of content.otherDoctorItems.slice(1)) blocks.push(itemBlock(item, true));
+	}
+	return blocks;
+}
+
+export type PageLayout = { lines: { line: Line; y: number }[] };
+
+/**
+ * Places blocks on pages, each page offering `height` points. A block goes whole to the next
+ * page when it does not fit, unless it is taller than a page, in which case it is split.
+ * `y` is the distance from the top of the area to the top of the line.
+ */
+export function paginate(blocks: Block[], height: number, lineHeight: number): PageLayout[] {
+	const gap = lineHeight * ITEM_GAP;
+	const pages: PageLayout[] = [{ lines: [] }];
+	let y = 0;
+	const page = () => pages[pages.length - 1];
+	const newPage = () => {
+		pages.push({ lines: [] });
+		y = 0;
+	};
+	for (const block of blocks) {
+		const before = block.gapBefore && page().lines.length > 0 ? gap : 0;
+		const blockHeight = block.lines.length * lineHeight;
+		if (page().lines.length > 0 && y + before + blockHeight > height && blockHeight <= height) newPage();
+		y += block.gapBefore && page().lines.length > 0 ? gap : 0;
+		for (const line of block.lines) {
+			if (y + lineHeight > height && page().lines.length > 0) newPage();
+			page().lines.push({ line, y });
+			y += lineHeight;
+		}
+	}
+	return pages;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+
+/** Where an area sits on the page, in PDF points (origin at the bottom left). */
+export type Box = { x: number; top: number; width: number; height: number };
+
+/** The image keeps its proportions and is centered on the page; areas follow the image. */
+export function areaBox(area: TemplateArea, template: Pick<TemplateForPdf, 'imageWidth' | 'imageHeight' | 'paper'>): Box {
+	const page = PAGE_SIZES[template.paper];
+	const image = imageBox(template);
+	return {
+		x: image.x + area.x * image.width,
+		top: page.height - (image.y + area.y * image.height),
+		width: area.w * image.width,
+		height: area.h * image.height
+	};
+}
+
+/** The image's place on the page: fitted inside it, centered. `y` measured from the page top. */
+export function imageBox(template: Pick<TemplateForPdf, 'imageWidth' | 'imageHeight' | 'paper'>) {
+	const page = PAGE_SIZES[template.paper];
+	const scale = Math.min(page.width / template.imageWidth, page.height / template.imageHeight);
+	const width = template.imageWidth * scale;
+	const height = template.imageHeight * scale;
+	return { x: (page.width - width) / 2, y: (page.height - height) / 2, width, height };
+}
+
+/**
+ * How many lines of text fit in the medication area. A template is accepted only when the area
+ * fits a useful number of lines at the chosen size.
+ */
+export function linesThatFit(areaHeight: number, fontSize: number) {
+	return Math.floor(areaHeight / (fontSize * LINE_HEIGHT));
+}
+
+/** Characters the standard PDF fonts cannot draw become "?" (they cover Portuguese fully). */
+function printable(font: PDFFont) {
+	const cache = new Map<string, boolean>();
+	return (text: string) =>
+		[...text.replace(/[\t\r\n]+/g, ' ').replace(/→/g, '->')]
+			.map((ch) => {
+				let ok = cache.get(ch);
+				if (ok === undefined) {
+					try {
+						font.encodeText(ch);
+						ok = true;
+					} catch {
+						ok = false;
+					}
+					cache.set(ch, ok);
+				}
+				return ok ? ch : '?';
+			})
+			.join('');
+}
+
+const INK = rgb(0.07, 0.07, 0.07);
+
+export type RenderedPdf = { bytes: Uint8Array; pages: number };
+
+export async function renderPrescriptionPdf(
+	template: TemplateForPdf,
+	content: PrescriptionContent,
+	meta: { title: string }
+): Promise<RenderedPdf> {
+	const pdf = await PDFDocument.create();
+	pdf.setTitle(meta.title);
+	pdf.setCreator('FeFa');
+	pdf.setProducer('FeFa');
+	const regular = await pdf.embedFont(StandardFonts.Helvetica);
+	const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+	const image = template.imageType === 'image/png' ? await pdf.embedPng(template.image) : await pdf.embedJpg(template.image);
+	const clean = printable(regular);
+	const size = template.fontSize;
+	const lineHeight = size * LINE_HEIGHT;
+	const measure: Measure = (text, isBold) => (isBold ? bold : regular).widthOfTextAtSize(clean(text), size);
+
+	const medsBox = areaBox(template.areas.medications, template);
+	const patientBox = template.areas.patient ? areaBox(template.areas.patient, template) : null;
+	const dateBox = template.areas.date ? areaBox(template.areas.date, template) : null;
+
+	// Patient and date go at the top of the medication area when they have no area of their own
+	const header: Block[] = [];
+	if (!patientBox) {
+		header.push({
+			lines: wrapText(`Paciente: ${content.patientName}`, medsBox.width, measure).map((text) => ({ text, bold: false, indent: 0 })),
+			gapBefore: false
+		});
+	}
+	if (!dateBox) header.push({ lines: [{ text: content.date, bold: false, indent: 0 }], gapBefore: false });
+	const headerLines = header.flatMap((b) => b.lines);
+	const headerHeight = headerLines.length ? headerLines.length * lineHeight + lineHeight * ITEM_GAP * 2 : 0;
+
+	const blocks = medicationBlocks(content, medsBox.width, measure, size);
+	let available = medsBox.height - headerHeight;
+	let pages = paginate(blocks, available, lineHeight);
+	if (pages.length > 1) {
+		// Room for "Página 1 de 2" at the bottom of the area
+		available -= lineHeight;
+		pages = paginate(blocks, available, lineHeight);
+	}
+
+	const drawLine = (page: PDFPage, text: string, x: number, top: number, isBold: boolean) => {
+		page.drawText(clean(text), { x, y: top - size, size, font: isBold ? bold : regular, color: INK });
+	};
+	const drawClipped = (page: PDFPage, box: Box, text: string) => {
+		const lines = wrapText(text, box.width, measure);
+		const fit = Math.max(1, Math.floor(box.height / lineHeight));
+		lines.slice(0, fit).forEach((line, i) => drawLine(page, line, box.x, box.top - i * lineHeight, false));
+	};
+
+	pages.forEach((layout, index) => {
+		const pageSize = PAGE_SIZES[template.paper];
+		const page = pdf.addPage([pageSize.width, pageSize.height]);
+		const placed = imageBox(template);
+		page.drawImage(image, {
+			x: placed.x,
+			y: pageSize.height - placed.y - placed.height,
+			width: placed.width,
+			height: placed.height
+		});
+		if (patientBox) drawClipped(page, patientBox, `Paciente: ${content.patientName}`);
+		if (dateBox) drawClipped(page, dateBox, content.date);
+		headerLines.forEach((line, i) => drawLine(page, line.text, medsBox.x, medsBox.top - i * lineHeight, false));
+		const top = medsBox.top - headerHeight;
+		for (const { line, y } of layout.lines) drawLine(page, line.text, medsBox.x + line.indent, top - y, line.bold);
+		if (pages.length > 1) {
+			const label = `Página ${index + 1} de ${pages.length}`;
+			const width = measure(label, false);
+			drawLine(page, label, medsBox.x + medsBox.width - width, medsBox.top - medsBox.height + lineHeight, false);
+		}
+	});
+
+	return { bytes: await pdf.save(), pages: pages.length };
+}

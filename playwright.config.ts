@@ -38,7 +38,9 @@ export default defineConfig({
 			// The tests sign their own session tokens with it (tests/e2e/session.ts)
 			ACCESS_TOKEN_SECRET: E2E_ACCESS_TOKEN_SECRET,
 			GOOGLE_CLIENT_ID: '',
-			CRON_SECRET: E2E_CRON_SECRET
+			CRON_SECRET: E2E_CRON_SECRET,
+			// Template images go up to 4 MB (the Node server's default limit is 512 KB; Vercel allows 4.5 MB)
+			BODY_SIZE_LIMIT: '5M'
 		}
 	}
 });

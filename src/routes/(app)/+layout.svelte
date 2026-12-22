@@ -32,6 +32,7 @@
 		<div class="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4">
 			<a href="/pacientes" class="text-xl font-bold tracking-tight text-brand-700">FeFa</a>
 			<div class="flex min-w-0 items-center gap-3">
+				<a href="/modelo-receita" class="shrink-0 text-sm font-medium text-brand-700 hover:underline">Modelo de receita</a>
 				<span class="hidden truncate text-sm text-slate-600 sm:inline" title={data.doctor.email ?? undefined}>{data.doctor.name}</span>
 				{#if !data.viewAs}
 					<form method="POST" action="/logout">

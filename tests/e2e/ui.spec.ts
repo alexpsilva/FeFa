@@ -1,7 +1,8 @@
 // The real interface in a browser. Runs on a laptop-sized screen and on a phone-sized screen.
 import { expect, test, type Page } from '@playwright/test';
-import { DOCTOR_A, uniqueName } from './fixtures';
-import { sessionCookies } from './session';
+import { whitePng } from '../support/png';
+import { DOCTOR_A, uniqueEmail, uniqueName } from './fixtures';
+import { db, sessionCookies } from './session';
 
 /** Starts with the cookies a Google sign-in leaves (the app has no other sign-in). */
 async function signIn(page: Page) {
@@ -103,5 +104,59 @@ test('a doctor starts a medication from the catalog suggestions', async ({ page 
 	await expect(page.getByRole('status')).toContainText('Consulta registrada.');
 	await expect(page.getByTestId('current-prescription')).toContainText('Dipirona 500 mg, comprimido');
 	await expect(page.getByTestId('prescription-changes')).toContainText('Iniciou Dipirona 500 mg, comprimido');
+	await expectNoSidewaysScroll(page);
+});
+
+test('a doctor marks the areas of a prescription template and downloads a prescription', async ({ page, baseURL, playwright }) => {
+	// A doctor of its own, so other tests' templates never get in the way
+	const email = uniqueEmail('modelo');
+	await db()`insert into users (name, email) values ('Dra. Modelo Teste', ${email})`;
+	await page.context().addCookies(await sessionCookies(email, baseURL!));
+	await page.goto('/modelo-receita');
+	await expect(page.getByRole('heading', { name: 'Modelo de receita' })).toBeVisible();
+
+	await page.getByLabel('Imagem do receituário').setInputFiles({ name: 'modelo.png', mimeType: 'image/png', buffer: Buffer.from(whitePng(840, 1190)) });
+	const preview = page.getByTestId('template-preview');
+	await expect(preview.locator('img')).toBeVisible();
+	const box = (await preview.boundingBox())!;
+	const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+		await page.mouse.move(box.x + box.width * x0, box.y + box.height * y0);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * x1, box.y + box.height * y1, { steps: 5 });
+		await page.mouse.up();
+	};
+	await drag(0.1, 0.3, 0.9, 0.8);
+	await expect(page.getByText('Medicamentos: marcada')).toBeVisible();
+	await page.getByRole('button', { name: 'Paciente (opcional)' }).click();
+	await drag(0.1, 0.15, 0.9, 0.22);
+	await expect(page.getByText('Paciente: marcada')).toBeVisible();
+	await expectNoSidewaysScroll(page);
+	await page.getByRole('button', { name: 'Salvar modelo' }).click();
+	await expect(page.getByRole('status')).toContainText('Modelo de receita salvo.');
+
+	// A patient with one medication (sent as plain forms, like the HTTP tests), then "Baixar PDF"
+	// on the current prescription
+	const api = await playwright.request.newContext({
+		baseURL,
+		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
+		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
+	});
+	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '' } });
+	const patientUrl = new URL(created.url()).pathname;
+	expect(patientUrl).toMatch(/^\/pacientes\/[0-9a-f-]{36}$/);
+	const encounter = await api.post(`${patientUrl}/consultas/nova`, {
+		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' }
+	});
+	expect(new URL(encounter.url()).pathname).toBe(patientUrl);
+	await api.dispose();
+	await page.goto(patientUrl);
+	const prescription = page.getByTestId('current-prescription');
+	await expect(prescription).toContainText('Remédio Fictício 10 mg');
+	await expect(prescription.getByTestId('export-prescription')).toBeVisible();
+	const downloading = page.waitForEvent('download');
+	await prescription.getByRole('button', { name: 'Baixar PDF' }).click();
+	expect((await downloading).suggestedFilename()).toMatch(/^receita-receita-[a-z0-9-]+\.pdf$/);
+	await page.reload();
+	await expect(page.getByTestId('issued-prescriptions')).toContainText('prescrição atual');
 	await expectNoSidewaysScroll(page);
 });

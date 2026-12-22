@@ -1,0 +1,118 @@
+import { PDFDocument } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import { whitePng } from '../../../tests/support/png';
+import {
+	areaBox,
+	medicationBlocks,
+	paginate,
+	renderPrescriptionPdf,
+	wrapText,
+	type PrescriptionContent,
+	type TemplateForPdf
+} from './prescriptionPdf';
+
+// Every character is 1 point wide: easy widths to reason about
+const measure = (text: string) => text.length;
+
+const item = (medicationName: string, dosage: string | null = null) => ({
+	medicationName,
+	dosage,
+	endsOn: null,
+	fromOtherDoctor: false,
+	otherDoctorName: null
+});
+
+describe('wrapText', () => {
+	it('breaks at spaces within the width', () => {
+		expect(wrapText('um dois tres quatro', 8, measure)).toEqual(['um dois', 'tres', 'quatro']);
+	});
+
+	it('cuts a word longer than the line', () => {
+		expect(wrapText('abcdefghij', 4, measure)).toEqual(['abcd', 'efgh', 'ij']);
+	});
+
+	it('returns nothing for blank text', () => {
+		expect(wrapText('   ', 10, measure)).toEqual([]);
+	});
+});
+
+describe('medicationBlocks', () => {
+	it('numbers medications, puts posology under them and marks medications from other doctors', () => {
+		const content: PrescriptionContent = {
+			patientName: 'Paciente',
+			date: '22/12/2026',
+			items: [{ ...item('Losartana 50 mg', '1 cp de manhã\n1 cp à noite'), endsOn: '2026-12-31' }],
+			otherDoctorItems: [{ ...item('Levotiroxina 50 mcg'), fromOtherDoctor: true, otherDoctorName: 'Dr. Fulano' }]
+		};
+		const blocks = medicationBlocks(content, 200, measure, 10);
+		expect(blocks.map((b) => b.lines.map((l) => l.text))).toEqual([
+			['1. Losartana 50 mg', '1 cp de manhã', '1 cp à noite', 'Tomar até 31/12/2026'],
+			['Em uso, receitados por outros médicos:', '2. Levotiroxina 50 mcg', 'Receitado por Dr. Fulano']
+		]);
+		expect(blocks[0].lines[1].indent).toBe(15);
+	});
+});
+
+describe('paginate', () => {
+	const block = (n: number) => ({ lines: Array.from({ length: n }, (_, i) => ({ text: `l${i}`, bold: false, indent: 0 })), gapBefore: true });
+
+	it('keeps a medication on one page and moves it whole when it does not fit', () => {
+		const pages = paginate([block(3), block(3)], 50, 10);
+		expect(pages).toHaveLength(2);
+		expect(pages[0].lines).toHaveLength(3);
+		expect(pages[1].lines.map((l) => l.y)).toEqual([0, 10, 20]);
+	});
+
+	it('splits a medication taller than a page', () => {
+		const pages = paginate([block(7)], 50, 10);
+		expect(pages.map((p) => p.lines.length)).toEqual([5, 2]);
+	});
+
+	it('adds space between medications, not before the first on a page', () => {
+		const pages = paginate([block(1), block(1)], 100, 10);
+		expect(pages[0].lines.map((l) => l.y)).toEqual([0, 14]);
+	});
+});
+
+const template = (overrides: Partial<TemplateForPdf> = {}): TemplateForPdf => ({
+	image: whitePng(420, 595),
+	imageType: 'image/png',
+	imageWidth: 420,
+	imageHeight: 595,
+	paper: 'A5',
+	fontSize: 12,
+	areas: { medications: { x: 0.1, y: 0.25, w: 0.8, h: 0.5 }, patient: { x: 0.1, y: 0.15, w: 0.8, h: 0.05 }, date: null },
+	...overrides
+});
+
+describe('areaBox', () => {
+	it('places an area on the page, following the image centered inside it', () => {
+		// A square image on A5 paper is fitted to the page width and centered vertically
+		const box = areaBox({ x: 0, y: 0, w: 1, h: 1 }, { imageWidth: 100, imageHeight: 100, paper: 'A5' });
+		expect(box.width).toBeCloseTo(419.53);
+		expect(box.x).toBeCloseTo(0);
+		expect(box.top).toBeCloseTo(595.28 - (595.28 - 419.53) / 2);
+	});
+});
+
+describe('renderPrescriptionPdf', () => {
+	it('makes a one-page PDF for a short list', async () => {
+		const content: PrescriptionContent = { patientName: 'Paciente Fictício', date: '22/12/2026', items: [item('Dipirona 500 mg', '1 cp se dor')], otherDoctorItems: [] };
+		const pdf = await renderPrescriptionPdf(template(), content, { title: 'Receita' });
+		expect(pdf.pages).toBe(1);
+		const doc = await PDFDocument.load(pdf.bytes);
+		expect(doc.getPageCount()).toBe(1);
+		expect(doc.getPage(0).getWidth()).toBeCloseTo(419.53);
+	});
+
+	it('continues a long list on more pages, at the size the doctor chose', async () => {
+		const items = Array.from({ length: 30 }, (_, i) => item(`Medicamento ${i + 1}`, 'Tomar 1 comprimido ao dia'));
+		const pdf = await renderPrescriptionPdf(template({ fontSize: 14 }), { patientName: 'Paciente', date: '22/12/2026', items, otherDoctorItems: [] }, { title: 'Receita' });
+		expect(pdf.pages).toBeGreaterThan(1);
+	});
+
+	it('draws characters the font lacks as "?" instead of failing', async () => {
+		const content: PrescriptionContent = { patientName: 'Paciente 😀', date: '22/12/2026', items: [item('Remédio ✓', 'meia → inteira')], otherDoctorItems: [] };
+		await expect(renderPrescriptionPdf(template(), content, { title: 'Receita' })).resolves.toMatchObject({ pages: 1 });
+	});
+});

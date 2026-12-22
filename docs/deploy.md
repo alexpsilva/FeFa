@@ -12,6 +12,8 @@ Status: chosen 2026-12-18 (Alex). Not live yet; the account steps below are the 
 - **Health check:** `GET /healthz` answers `{"ok":true,"migrations":N}` when the app runs and reaches its database, and 503 otherwise. It shows no record data and needs no sign-in.
 - **Previews:** every push to a pull request gets its own preview address. With Neon's "Create database branch for deployment: Preview" option, each Git branch gets its own database branch (`preview/<branch>`), so a pull request's migrations never touch production.
 
+- **Files:** prescription template images and every exported prescription PDF are stored in the database (`bytea`), not in a separate file service. Each kept PDF takes about 0.3 to 0.5 MB, so Neon's free 1 GB holds roughly 2,000 to 3,000 prescriptions; watch the project's storage in Neon before it fills up ([0006](decisions/0006-prescription-export.md)). Uploads stay under Vercel's 4.5 MB request limit (images up to 4 MB). The Node server elsewhere needs `BODY_SIZE_LIMIT=5M`.
+
 ## Owner's setup steps
 
 1. Create a Vercel account with the GitHub login and import `alexpsilva/FeFa`, giving Vercel's GitHub app access to that repository only. Framework preset: SvelteKit. Vercel's free Hobby plan is for personal, non-commercial use; use Pro before real doctors use FeFa.

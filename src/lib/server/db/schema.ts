@@ -2,9 +2,11 @@ import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	check,
+	customType,
 	date,
 	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -14,6 +16,11 @@ import {
 	uuid,
 	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
+
+/** Raw bytes (PostgreSQL bytea), for template images and the PDFs issued from them. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+	dataType: () => 'bytea'
+});
 
 const timestamps = {
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -292,9 +299,106 @@ export const adminAccessEvents = pgTable(
 	(t) => [index('admin_access_events_user_idx').on(t.userId, t.at)]
 );
 
+/** A rectangle on the template image, as fractions (0 to 1) of its width and height. */
+export type TemplateArea = { x: number; y: number; w: number; h: number };
+/** Where text may go on a template: the medication list always; patient and date only if marked. */
+export type TemplateAreas = { medications: TemplateArea; patient: TemplateArea | null; date: TemplateArea | null };
+
+export const PAPER_SIZES = ['A4', 'A5'] as const;
+export type PaperSize = (typeof PAPER_SIZES)[number];
+
+/**
+ * A doctor's prescription template: the background image and where text may go on it. A template
+ * is never changed: saving creates a new version, so a prescription issued earlier keeps the
+ * template it was issued with. The doctor's current template is their highest version.
+ */
+export const prescriptionTemplates = pgTable(
+	'prescription_templates',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		doctorId: uuid('doctor_id')
+			.notNull()
+			.references(() => users.id),
+		version: integer('version').notNull(),
+		image: bytea('image').notNull(),
+		imageType: text('image_type', { enum: ['image/jpeg', 'image/png'] }).notNull(),
+		imageWidth: integer('image_width').notNull(),
+		imageHeight: integer('image_height').notNull(),
+		paper: text('paper', { enum: PAPER_SIZES }).notNull(),
+		/** Size of the printed text, in points, chosen by the doctor. */
+		fontSize: integer('font_size').notNull(),
+		areas: jsonb('areas').$type<TemplateAreas>().notNull(),
+		createdBy: uuid('created_by')
+			.notNull()
+			.references(() => users.id),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('prescription_templates_doctor_id_id_key').on(t.doctorId, t.id),
+		unique('prescription_templates_doctor_version_key').on(t.doctorId, t.version),
+		check('prescription_templates_font_size_check', sql`${t.fontSize} between 8 and 20`)
+	]
+);
+
+/**
+ * Every prescription a doctor exported, with the PDF exactly as it was generated (Alex,
+ * 2026-12-21: keep the file, for traceability and to hand the same file back). An export of a
+ * prescription that has not changed since (same patient name, date, medications, template
+ * version and options: same content_hash) returns the stored PDF instead of making a new one.
+ * Issued prescriptions are never changed or deleted (test doctors aside).
+ */
+export const issuedPrescriptions = pgTable(
+	'issued_prescriptions',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		doctorId: uuid('doctor_id')
+			.notNull()
+			.references(() => users.id),
+		patientId: uuid('patient_id').notNull(),
+		/** The encounter whose resulting prescription was exported; null for "Prescrição atual". */
+		encounterId: uuid('encounter_id'),
+		templateId: uuid('template_id').notNull(),
+		/** The date printed on the prescription. */
+		prescribedOn: date('prescribed_on', { mode: 'string' }).notNull(),
+		includesOtherDoctors: boolean('includes_other_doctors').notNull(),
+		/** What was printed (patient name and medications), as plain data. */
+		content: jsonb('content').notNull(),
+		/** SHA-256 of the content, template and options: equal hash, same PDF. */
+		contentHash: text('content_hash').notNull(),
+		pdf: bytea('pdf').notNull(),
+		pdfBytes: integer('pdf_bytes').notNull(),
+		pages: integer('pages').notNull(),
+		createdBy: uuid('created_by')
+			.notNull()
+			.references(() => users.id),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('issued_prescriptions_doctor_hash_key').on(t.doctorId, t.contentHash),
+		index('issued_prescriptions_patient_idx').on(t.doctorId, t.patientId, t.createdAt),
+		foreignKey({
+			name: 'issued_prescriptions_patient_same_doctor_fk',
+			columns: [t.doctorId, t.patientId],
+			foreignColumns: [patients.doctorId, patients.id]
+		}),
+		foreignKey({
+			name: 'issued_prescriptions_encounter_same_doctor_fk',
+			columns: [t.doctorId, t.encounterId],
+			foreignColumns: [encounters.doctorId, encounters.id]
+		}),
+		foreignKey({
+			name: 'issued_prescriptions_template_same_doctor_fk',
+			columns: [t.doctorId, t.templateId],
+			foreignColumns: [prescriptionTemplates.doctorId, prescriptionTemplates.id]
+		})
+	]
+);
+
 export type User = typeof users.$inferSelect;
 export type Patient = typeof patients.$inferSelect;
 export type Encounter = typeof encounters.$inferSelect;
 export type AuditEvent = typeof auditEvents.$inferSelect;
 export type Medication = typeof medications.$inferSelect;
 export type PrescriptionItem = typeof prescriptionItems.$inferSelect;
+export type PrescriptionTemplate = typeof prescriptionTemplates.$inferSelect;
+export type IssuedPrescription = typeof issuedPrescriptions.$inferSelect;
