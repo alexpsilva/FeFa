@@ -11,6 +11,8 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => {
 		viewAs: viewAs
 			? { id: viewAs.doctor.id, name: viewAs.doctor.name, canWrite: viewAs.canWrite, expiresAt: viewAs.doctor.testExpiresAt }
 			: null,
+		/** False in read-only "Ver como": the page hides its save buttons (the server refuses writes anyway). */
+		canWrite: !viewAs || viewAs.canWrite,
 		// Read-only "Ver como" saves nothing, so it has no messages; leave the admin's own for later
 		flash: viewAs && !viewAs.canWrite ? null : takeFlash(cookies)
 	};

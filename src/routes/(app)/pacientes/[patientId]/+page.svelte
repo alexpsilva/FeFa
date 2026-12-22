@@ -1,9 +1,12 @@
 <script lang="ts">
+	import ExportPrescription from '#lib/components/ExportPrescription.svelte';
 	import Pagination from '#lib/components/Pagination.svelte';
-	import { formatAge, formatCpf, formatDate, formatDateLong, formatPhone } from '#lib/format.ts';
+	import { formatAge, formatCpf, formatDate, formatDateLong, formatDateTime, formatPhone } from '#lib/format.ts';
 
-	let { data } = $props();
+	let { data, form } = $props();
 	const p = $derived(data.patient);
+	const issuedFor = (encounterId: string | null) => data.issued.filter((i) => i.encounterId === encounterId);
+	const exportError = (encounterId: string | null) => (form?.exportError && form.exportFor === encounterId ? form.exportError : null);
 </script>
 
 <svelte:head><title>{p.name} · FeFa</title></svelte:head>
@@ -84,8 +87,43 @@
 					</li>
 				{/each}
 			</ul>
+			{#if data.canWrite}
+				<div class="mt-3 border-t border-slate-200 pt-3">
+					<ExportPrescription
+						patientId={p.id}
+						hasTemplate={data.hasTemplate}
+						hasOtherDoctors={data.prescription.some((i) => i.fromOtherDoctor)}
+						error={exportError(null)}
+					/>
+				</div>
+			{/if}
 		{/if}
 	</section>
+
+	{#if data.issued.length > 0}
+		<section class="card p-4 sm:p-6" aria-labelledby="issued-title" data-testid="issued-prescriptions">
+			<h2 id="issued-title" class="text-xl font-semibold">Receitas emitidas</h2>
+			<ul class="mt-3 divide-y divide-slate-200 text-sm">
+				{#each data.issued as item (item.id)}
+					<li class="flex flex-wrap items-center justify-between gap-2 py-2.5">
+						<span>
+							<span class="font-medium">{formatDate(item.prescribedOn)}</span>
+							<span class="text-slate-600">
+								· {item.encounterOn ? `após a consulta de ${formatDate(item.encounterOn)}` : 'prescrição atual'}
+								{#if item.includesOtherDoctors}· com outros médicos{/if}
+								{#if item.pages > 1}· {item.pages} páginas{/if}
+							</span>
+							<span class="block text-xs text-slate-500">Gerada em {formatDateTime(item.createdAt)}</span>
+						</span>
+						<span class="flex gap-3">
+							<a class="font-medium text-brand-700 hover:underline" href={`/pacientes/${p.id}/receitas/${item.id}`} target="_blank" rel="noopener">Abrir</a>
+							<a class="font-medium text-brand-700 hover:underline" href={`/pacientes/${p.id}/receitas/${item.id}?baixar=1`}>Baixar</a>
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	<section class="space-y-3" aria-labelledby="history-title">
 		<div class="flex flex-wrap items-center justify-between gap-3">
@@ -162,7 +200,27 @@
 										</li>
 									{/each}
 								</ul>
+								{#if data.canWrite}
+									<div class="mt-2">
+										<ExportPrescription
+											patientId={p.id}
+											encounterId={encounter.id}
+											hasTemplate={data.hasTemplate}
+											hasOtherDoctors={encounter.after.some((i) => i.fromOtherDoctor)}
+											error={exportError(encounter.id)}
+										/>
+									</div>
+								{/if}
 							</details>
+						{/if}
+						{#if issuedFor(encounter.id).length > 0}
+							<p class="mt-2 text-xs text-slate-600">
+								Receitas emitidas:
+								{#each issuedFor(encounter.id) as item, i (item.id)}{i > 0 ? ', ' : ' '}<a
+										class="font-medium text-brand-700 hover:underline"
+										href={`/pacientes/${p.id}/receitas/${item.id}?baixar=1`}>{formatDateTime(item.createdAt)}</a
+									>{/each}
+							</p>
 						{/if}
 						{#if encounter.updatedAt.getTime() - encounter.createdAt.getTime() > 1000}
 							<p class="mt-2 text-xs text-slate-500">Editada</p>

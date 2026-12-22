@@ -14,7 +14,9 @@ import {
 	encounters,
 	medications,
 	patients,
+	issuedPrescriptions,
 	prescriptionItems,
+	prescriptionTemplates,
 	refreshTokens,
 	TEST_DOCTOR_DAYS,
 	users,
@@ -212,6 +214,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 async function purge(tx: Tx, ids: string[]): Promise<number> {
 	if (ids.length === 0) return 0;
 	// Children first, so no foreign key points at a row that is gone
+	await tx.delete(issuedPrescriptions).where(inArray(issuedPrescriptions.doctorId, ids));
+	await tx.delete(prescriptionTemplates).where(inArray(prescriptionTemplates.doctorId, ids));
 	await tx.delete(prescriptionItems).where(inArray(prescriptionItems.doctorId, ids));
 	await tx.delete(encounters).where(inArray(encounters.doctorId, ids));
 	await tx.delete(patients).where(inArray(patients.doctorId, ids));

@@ -1,10 +1,11 @@
-import { error } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
 import { loadTimeline } from '#lib/server/prescriptions.ts';
+import { currentTemplate, exportPrescription, issuedForPatient } from '#lib/server/prescriptionExport.ts';
 import { getPatient, listEncounters } from '#lib/server/records.ts';
 import { changesAt, currentPrescription, prescriptionAfter, type TimelineItem } from '#lib/prescription.ts';
 import { todayInBrazil } from '#lib/format.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 const show = (i: TimelineItem) => ({
 	id: i.id,
@@ -22,10 +23,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!patient) error(404, 'Paciente não encontrado.');
 	const order = url.searchParams.get('ordem') === 'antigas' ? 'asc' : 'desc';
 	const page = Math.max(1, Number(url.searchParams.get('pagina')) || 1);
-	const [encounters, timeline] = await Promise.all([
+	const [encounters, timeline, issued, template] = await Promise.all([
 		listEncounters(db, doctorId, patient.id, { order, page }),
-		loadTimeline(db, doctorId, patient.id)
+		loadTimeline(db, doctorId, patient.id),
+		issuedForPatient(db, doctorId, patient.id),
+		currentTemplate(db, doctorId)
 	]);
+	const encounterDates = new Map(timeline.encounters.map((e) => [e.id, e.occurredOn]));
 	const today = todayInBrazil();
 	const startedOn = new Map(timeline.encounters.map((e) => [e.id, e.occurredOn]));
 	return {
@@ -57,6 +61,27 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 				};
 			})
 		},
-		order
+		order,
+		hasTemplate: template !== null,
+		issued: issued.map((i) => ({ ...i, encounterOn: i.encounterId ? (encounterDates.get(i.encounterId) ?? null) : null }))
 	};
+};
+
+export const actions: Actions = {
+	// "Baixar PDF" / "Imprimir": makes the PDF (or finds the identical one issued before) and
+	// sends the browser to it
+	exportar: async ({ request, locals, params }) => {
+		const form = await request.formData();
+		const rawEncounter = form.get('encounterId');
+		const encounterId = typeof rawEncounter === 'string' && rawEncounter !== '' ? rawEncounter : null;
+		const result = await exportPrescription(getDb(), locals.doctorId!, params.patientId, {
+			encounterId,
+			includeOtherDoctors: form.get('incluirOutros') === '1',
+			today: todayInBrazil()
+		});
+		if (!result) error(404, 'Prescrição não encontrada.');
+		if ('exportError' in result) return fail(400, { exportError: result.exportError, exportFor: encounterId });
+		const download = form.get('modo') === 'baixar' ? '?baixar=1' : '';
+		redirect(303, `/pacientes/${params.patientId}/receitas/${result.id}${download}`);
+	}
 };

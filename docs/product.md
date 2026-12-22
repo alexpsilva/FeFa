@@ -29,14 +29,15 @@ FeFa is intended for doctors practicing in Brazil. The first interface is in Bra
 7. All core tasks work at practical mobile and desktop widths, including navigation, search, reading a history, and entering an encounter.
 
 8. A doctor can record, in each encounter, which medications the patient starts, changes or stops, see the patient's current prescription, and see the prescription after any encounter. Medications prescribed by other doctors are included and marked. Details in [decision 0003](decisions/0003-prescription.md).
+9. A doctor can export the prescription of any moment as a PDF, or print it, over an image of their own receituário with the areas where text may go marked by them. Every exported PDF is kept and listed in the patient's history. Details in [decision 0006](decisions/0006-prescription-export.md).
 
-An **encounter** means a clinical contact recorded in the patient's history. It is not a booking or calendar event. The first release contains doctor-entered text records; it does not need file uploads or a patient-facing portal. Patient name is the only required identity field; CPF, date of birth, address, and note are optional.
+An **encounter** means a clinical contact recorded in the patient's history. It is not a booking or calendar event. The first release contains doctor-entered text records; apart from the prescription template image, it does not need file uploads or a patient-facing portal. Patient name is the only required identity field; CPF, date of birth, address, and note are optional.
 
 ### Outside the first release
 
 - Appointment scheduling, calendars, reminders, and billing.
 - Patient accounts or patient self-service.
-- File attachments, imaging, and document storage.
+- File attachments, imaging, and document storage. (The only stored files are each doctor's prescription template image and the prescription PDFs FeFa generates, since 2026-12-21; see [decision 0006](decisions/0006-prescription-export.md).)
 - Shared clinic records, staff roles, or referrals between doctors.
 - Offline use, a native mobile app, or a separate public API.
 - Insurance or clinical decision-support modules. Their presence in historical branches does not make them first-release requirements. (Medication history and the current prescription were added on 2026-12-18; see [decision 0003](decisions/0003-prescription.md).)

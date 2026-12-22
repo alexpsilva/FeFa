@@ -30,6 +30,9 @@ const READ_ONLY = 'Modo somente leitura: no "Ver como" nada pode ser gravado.';
 const NOT_FOUND = 'Não encontramos esta página.';
 const GONE = 'Este médico não está mais disponível. Se era um médico de teste, ele expirou ou foi excluído. Volte para Usuários.';
 
+// PDFs the page prints from a hidden frame of its own (same site only)
+const PRINTABLE = new Set(['/(app)/pacientes/[patientId]/receitas/[issuedId]', '/(app)/modelo-receita/exemplo']);
+
 const isRead = (event: RequestEvent) => event.request.method === 'GET' || event.request.method === 'HEAD';
 
 function toLogin(event: RequestEvent): never {
@@ -117,8 +120,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const refused = await authorize(event);
 	const response = refused ?? (await resolve(event));
 
-	// Only the admin's own "Ver como" screen may show these pages in a frame
-	response.headers.set('X-Frame-Options', event.locals.viewAs ? 'SAMEORIGIN' : 'DENY');
+	// Only the admin's own "Ver como" screen may show these pages in a frame, and FeFa's own pages
+	// may frame a prescription PDF to print it
+	const framable = event.locals.viewAs || PRINTABLE.has(event.route.id ?? '');
+	response.headers.set('X-Frame-Options', framable ? 'SAMEORIGIN' : 'DENY');
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	// No address goes to other sites, but same-site requests keep it: with "no-referrer", browsers
 	// send "Origin: null" on plain form posts, and SvelteKit then refuses them as cross-site.
