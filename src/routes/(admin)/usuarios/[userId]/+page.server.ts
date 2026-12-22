@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
+import { createPasswordLink, mayGetPasswordLink, PASSWORD_LINK_HOURS } from '#lib/server/auth/password-links.ts';
 import { setViewAs } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { parseUserForm, userFormValues } from '#lib/server/forms.ts';
@@ -20,6 +21,8 @@ function describeHistory(
 		if (e.action === 'create') text = current.email === null ? 'Médico de teste criado' : 'Usuário cadastrado';
 		else if (e.action === 'activate') text = 'Acesso reativado';
 		else if (e.action === 'deactivate') text = 'Acesso desativado';
+		else if (e.action === 'password_link') text = 'Link para definir senha gerado';
+		else if (e.action === 'password_set') text = 'Senha definida pelo link';
 		else if (e.action === 'update' && e.before) {
 			const before = e.before as { name: string; email: string };
 			const parts = [];
@@ -39,11 +42,18 @@ async function loadUser(id: string) {
 	return user;
 }
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const user = await loadUser(params.userId);
 	const db = getDb();
 	const [history, accessLog] = await Promise.all([userHistory(db, user.id), adminAccessLog(db, user.id)]);
-	return { user, history: describeHistory(user, history), accessLog };
+	return {
+		user,
+		history: describeHistory(user, history),
+		accessLog,
+		canGetPasswordLink: mayGetPasswordLink(locals.user!.id, user),
+		isSelf: user.id === locals.user!.id,
+		passwordLinkHours: PASSWORD_LINK_HOURS
+	};
 };
 
 const EMAIL_TAKEN = 'Já existe um usuário com este e-mail.';
@@ -76,6 +86,16 @@ export const actions: Actions = {
 		if (!(await setDoctorActive(getDb(), locals.user!.id, user.id, true))) return fail(403, { accessError: ADMIN_LOCKED });
 		setFlash(cookies, 'Acesso reativado.');
 		redirect(303, `/usuarios/${user.id}`);
+	},
+
+	/** A one-time link for the user to set or reset their password. Shown once, never stored. */
+	passwordLink: async ({ params, locals, url }) => {
+		const user = await loadUser(params.userId);
+		const link = await createPasswordLink(getDb(), locals.user!.id, user.id);
+		if (!link) {
+			return fail(403, { accessError: 'Só é possível gerar link de senha para um médico ativo ou para a sua própria conta.' });
+		}
+		return { passwordLink: `${url.origin}/definir-senha/${link.token}`, passwordLinkExpiresAt: link.expiresAt };
 	},
 
 	viewAs: async ({ params, cookies }) => {

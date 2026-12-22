@@ -12,7 +12,7 @@ function hiddenValue(html: string, name: string) {
 test('health check reaches the database', async ({ request }) => {
 	const response = await request.get('/healthz');
 	expect(response.status()).toBe(200);
-	expect(await response.json()).toEqual({ ok: true, migrations: 6 });
+	expect(await response.json()).toEqual({ ok: true, migrations: 7 });
 });
 
 test('pages need a signed-in doctor', async ({ request }) => {
@@ -22,7 +22,7 @@ test('pages need a signed-in doctor', async ({ request }) => {
 	expect(blocked.status()).toBe(303);
 });
 
-test('Google is the only way to sign in', async ({ request }) => {
+test('Google and email with password are the only ways to sign in', async ({ request }) => {
 	// The old sign-in without Google is gone from the app, also in test builds
 	const response = await request.post('/login?/dev', { form: { email: DOCTOR_A.email } });
 	expect(response.status()).toBe(404);
@@ -31,6 +31,10 @@ test('Google is the only way to sign in', async ({ request }) => {
 	// Without a Google client configured, a Google sign-in cannot succeed either
 	const google = await request.post('/login?/google', { form: { credential: 'forged' } });
 	expect(google.status()).toBe(401);
+	// An email alone never signs in: an account without a password cannot use the password form
+	const noPassword = await request.post('/login?/senha', { form: { email: DOCTOR_A.email, password: '' } });
+	expect(noPassword.status()).toBe(401);
+	expect(noPassword.headers()['set-cookie'] ?? '').not.toContain('fefa_access');
 });
 
 test('cross-site form posts are refused', async ({ playwright }) => {

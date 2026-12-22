@@ -1,5 +1,6 @@
 <script lang="ts">
 	import UserActivity from '#lib/components/UserActivity.svelte';
+	import PasswordAccess from '#lib/components/PasswordAccess.svelte';
 	import UserForm from '#lib/components/UserForm.svelte';
 	import { formatDateTime } from '#lib/format.ts';
 	import { ROLE_LABEL } from '#lib/userLabels.ts';
@@ -9,6 +10,8 @@
 	const isDoctor = $derived(user.role === 'doctor');
 	const isTest = $derived(user.testExpiresAt !== null);
 	const formErrors = $derived(form && 'errors' in form && form.errors ? form.errors : {});
+	const passwordLink = $derived(form && 'passwordLink' in form ? form.passwordLink : null);
+	const passwordLinkExpiresAt = $derived(form && 'passwordLinkExpiresAt' in form ? form.passwordLinkExpiresAt : null);
 	const formValues = $derived(form && 'values' in form && form.values ? form.values : { name: user.name, email: user.email ?? '' });
 </script>
 
@@ -63,6 +66,15 @@
 			{/key}
 		</section>
 
+		<PasswordAccess
+			passwordSetAt={user.passwordSetAt}
+			canGetLink={data.canGetPasswordLink}
+			isSelf={data.isSelf}
+			hours={data.passwordLinkHours}
+			link={passwordLink}
+			linkExpiresAt={passwordLinkExpiresAt}
+		/>
+
 		<section class={['card p-4 sm:p-6', user.active ? 'border-red-200' : '']} aria-labelledby="access-control-title">
 			<h2 id="access-control-title" class={['font-semibold', user.active ? 'text-red-800' : '']}>
 				{user.active ? 'Desativar acesso' : 'Reativar acesso'}
@@ -82,7 +94,7 @@
 					</form>
 				</details>
 			{:else}
-				<p class="mt-1 text-sm text-slate-600">O usuário volta a entrar com o Google e encontra os dados como estavam.</p>
+				<p class="mt-1 text-sm text-slate-600">O usuário volta a entrar, com o Google ou com a senha, e encontra os dados como estavam.</p>
 				<form method="POST" action="?/activate" class="mt-3">
 					<button class="btn-primary" type="submit">Reativar acesso</button>
 				</form>
@@ -93,6 +105,16 @@
 			<p><span class="font-medium text-slate-900">E-mail:</span> {user.email}</p>
 			<p class="mt-2">Contas de admin só podem ser criadas ou alteradas direto no banco de dados.</p>
 		</section>
+		{#if data.isSelf}
+			<PasswordAccess
+				passwordSetAt={user.passwordSetAt}
+				canGetLink={data.canGetPasswordLink}
+				isSelf={true}
+				hours={data.passwordLinkHours}
+				link={passwordLink}
+				linkExpiresAt={passwordLinkExpiresAt}
+			/>
+		{/if}
 	{/if}
 
 	<UserActivity history={data.history} accessLog={data.accessLog} />

@@ -21,7 +21,7 @@ test('an admin adds a doctor and changes their access', async ({ page }) => {
 	const name = uniqueName('Dra.');
 	await page.getByRole('link', { name: '+ Novo usuário' }).click();
 	await page.getByLabel('Nome').fill(name);
-	await page.getByLabel('E-mail da conta Google').fill(uniqueEmail());
+	await page.getByLabel('E-mail', { exact: true }).fill(uniqueEmail());
 	await page.getByRole('button', { name: 'Cadastrar usuário' }).click();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expect(page.getByRole('status')).toContainText('Usuário cadastrado.');

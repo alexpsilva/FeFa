@@ -1,0 +1,18 @@
+# 0007: Sign-in with email and password, and local testing with real sign-ins
+
+Status: Agreed with Alex on 2026-12-22, implemented on the `login-senha` branch. Changes the "Google is the only sign-in" rule of [0001](0001-foundation.md) and [0004](0004-users-admin.md).
+
+## Context
+
+Alex wanted Claude to test FeFa on its own, with real sign-ins and real user actions, and to look at the database after error scenarios. Google sign-in cannot be automated and does not work on localhost without its own OAuth client. Alex decided to add email and password sign-in for everyone, and that Claude tests against a local FeFa with a local database (Docker), creating its own accounts there, instead of using an account in production.
+
+## Decisions
+
+- **Who.** Any real account (admin or doctor) may have a password, optionally. The same account keeps signing in with Google. Test doctors never have a password (database check `users_test_doctor_password_check`).
+- **How a password is set.** No public sign-up: the admin creates every account (a landing page with self sign-up is only a future idea, see [ideas.md](../ideas.md)). On the user's page the admin generates a one-time link (`/definir-senha/<token>`) and sends it to the user; there is no email service. The link works once, for 24 hours; a new link ends the earlier ones. The same link resets a forgotten password. Only a SHA-256 hash of the token is stored (`password_links`, never deleted). An admin may generate a link for a real, active doctor and for their own account, never for another admin or a test doctor. Setting the password ends every open session of the account and is recorded in the account's history, as is generating the link.
+- **Storage.** argon2id (`@node-rs/argon2`, 19 MiB, 2 passes, 1 lane), 12 to 128 characters, no other composition rule. Sign-in answers "E-mail ou senha incorretos." for a wrong password, an unknown email, an account without password and a deactivated account alike, and spends the same hashing time.
+- **Guessing.** After 5 wrong passwords for one email within 15 minutes, password sign-in for that email is refused for 15 minutes; one network address gets 20 failures in 15 minutes. Refused attempts do not count, so nobody can stretch a block. Google sign-in is not affected. Failures live in `login_failures`, the only table FeFa deletes from outside test doctors: the daily cleanup removes rows older than a day. Only sign-in attempts read or write it; page loads cost nothing extra.
+- **Sessions.** Unchanged: the same access and refresh tokens as a Google sign-in.
+- **Second factor.** FeFa's MFA policy is met through Google. A password alone has no second factor; an authenticator code is a candidate step before real doctors use passwords.
+- **Local testing.** `docker compose up -d`, `npm run db:migrate`, `npm run db:seed`: the seed script creates an admin, a doctor with fictional patients and an empty second doctor, all with a password, and refuses to run unless the database is on the same computer and no Vercel variable is set. Claude drives the local production build with Playwright and inspects the database directly. `E2E_CHROMIUM_PATH` lets the end-to-end tests use a Chromium that Playwright did not download.
+- **Tests.** Unit: hashing and password rules. Integration: links (who may get one, single use, expiry, replacement, deactivated accounts, never deleted), sign-in answers, the email and address blocks and their end, the cleanup. HTTP: the whole flow from the admin's link to signing in, identical answers, the block, who may generate links. Browser: setting the password and signing in, on laptop and phone sizes.

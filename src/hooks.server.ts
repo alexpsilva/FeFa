@@ -129,7 +129,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// send "Origin: null" on plain form posts, and SvelteKit then refuses them as cross-site.
 	response.headers.set('Referrer-Policy', 'same-origin');
 	const area = areaOf(event.route.id);
-	if (area === 'clinical' || area === 'admin') {
+	// The set-password page carries its one-time token in the address: never stored either
+	if (area === 'clinical' || area === 'admin' || event.route.id === '/definir-senha/[token]') {
 		// Clinical and account pages must not be stored by the browser or shared caches
 		response.headers.set('Cache-Control', 'no-store');
 	}

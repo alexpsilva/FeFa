@@ -33,16 +33,17 @@ cp .env.example .env            # local defaults; read the comments in the file
 npm run db:local start          # starts a PostgreSQL in .pgdata (needs local PostgreSQL binaries)
 #   or: docker compose up -d     # the same databases in a container
 npm run db:migrate              # creates the tables
+npm run db:seed                 # fictional local accounts with a password, and fictional patients
 npm run dev                     # http://localhost:5173
 ```
 
-Google is the only way to sign in, also locally: set `GOOGLE_CLIENT_ID` to a Web OAuth client ID from Google Cloud whose authorized JavaScript origins include `http://localhost:5173`. Then add your own account in the local database (fictional data only for anything else):
+Sign in with email and password using the accounts that `npm run db:seed` prints (`admin.local@fefa.test`, `medica.local@fefa.test`, `medico.local@fefa.test`; password `fefa-local-somente-teste`, or `FEFA_SEED_PASSWORD`). The script refuses to run against a database that is not on your computer. To use Google locally, set `GOOGLE_CLIENT_ID` to a Web OAuth client ID from Google Cloud whose authorized JavaScript origins include `http://localhost:5173`, and add your own account in the local database (fictional data only for anything else):
 
 ```sql
 insert into users (name, email, role) values ('Seu nome', 'seu.email@gmail.com', 'admin');   -- or 'doctor'
 ```
 
-Admins manage doctor accounts on the Usuários screen (add, edit, deactivate, reactivate, with history). Admins themselves are added only in the database. See [decision 0004](docs/decisions/0004-users-admin.md).
+Admins manage doctor accounts on the Usuários screen (add, edit, deactivate, reactivate, with history), and generate the one-time link a user opens to set or reset a password. Admins themselves are added only in the database. See [decision 0004](docs/decisions/0004-users-admin.md) and [decision 0007](docs/decisions/0007-password-login.md).
 
 ## Tests
 
@@ -50,9 +51,9 @@ Admins manage doctor accounts on the Usuários screen (add, edit, deactivate, re
 | --- | --- | --- |
 | `npm run check` | Svelte and TypeScript types | — |
 | `npm run test:unit` | Formatting, dates, CPF and phone rules, the Google token check | — |
-| `npm run test:integration` | Record rules against a real PostgreSQL: doctor isolation (also enforced by the database), soft delete, change history, edit conflicts, duplicate warnings, prescription history, refresh-token rotation, user accounts and deactivation, test doctors and the database guard against deleting real data | `TEST_DATABASE_URL` |
-| `npm run test:e2e:http` | The production build over HTTP and plain forms: access control for doctors and admins, "Ver como" refusing writes, "Entrar como" on test doctors, the daily cleanup, deactivation, the whole patient and encounter flow | `TEST_DATABASE_URL` |
-| `npm run test:e2e` | The above plus the interface in Chromium at laptop and phone sizes | `TEST_DATABASE_URL`, `npx playwright install chromium` |
+| `npm run test:integration` | Record rules against a real PostgreSQL: doctor isolation (also enforced by the database), soft delete, change history, edit conflicts, duplicate warnings, prescription history, refresh-token rotation, password links, password sign-in and its blocks, user accounts and deactivation, test doctors and the database guard against deleting real data | `TEST_DATABASE_URL` |
+| `npm run test:e2e:http` | The production build over HTTP and plain forms: access control for doctors and admins, "Ver como" refusing writes, "Entrar como" on test doctors, password links and password sign-in, the daily cleanup, deactivation, the whole patient and encounter flow | `TEST_DATABASE_URL` |
+| `npm run test:e2e` | The above plus the interface in Chromium at laptop and phone sizes | `TEST_DATABASE_URL`, `npx playwright install chromium` (or `E2E_CHROMIUM_PATH` pointing to any recent Chromium) |
 
 The integration and end-to-end tests wipe the database in `TEST_DATABASE_URL`, and refuse to run unless its name contains `test`. GitHub Actions runs all of them on every pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 

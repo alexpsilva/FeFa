@@ -100,6 +100,11 @@ export function formatDateTime(value: Date | string): string {
 	return `${get('day')}/${get('month')}/${get('year')} às ${get('hour')}:${get('minute')}`;
 }
 
+/** A time of day in Brazilian time: "14:05". */
+export function formatTime(value: Date): string {
+	return new Intl.DateTimeFormat('pt-BR', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' }).format(value);
+}
+
 /** Whole years between a birth date and a reference date (both YYYY-MM-DD). */
 export function ageOn(birthDate: string, today: string): number | null {
 	const b = ISO_DATE.exec(birthDate);
