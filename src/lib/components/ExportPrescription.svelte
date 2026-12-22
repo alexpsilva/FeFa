@@ -46,11 +46,15 @@
 	}
 </script>
 
-{#if !hasTemplate}
-	<p class="text-sm text-slate-600">
-		<a href="/modelo-receita" class="font-medium text-brand-700 hover:underline">Cadastre seu modelo de receita</a> para exportar em PDF.
-	</p>
-{:else}
+<div class="space-y-2">
+	{#if !hasTemplate && !encounterId}
+		<!-- Without a template the PDF uses the default layout: a blank A4 page with the doctor's name.
+		     Said once, on "Prescrição atual", not under every encounter. -->
+		<p class="text-sm text-slate-600" data-testid="no-template-hint">
+			Sem modelo, a receita sai numa folha A4 em branco com o seu nome.
+			<a href="/modelo-receita" class="font-medium text-brand-700 hover:underline">Cadastre seu modelo de receita</a> para usar o seu receituário.
+		</p>
+	{/if}
 	<form
 		method="POST"
 		action="?/exportar"
@@ -92,4 +96,4 @@
 			<p class="w-full text-sm text-red-700" role="alert">{message ?? error}</p>
 		{/if}
 	</form>
-{/if}
+</div>

@@ -83,6 +83,9 @@ function escapeLike(value: string) {
 // ---------------------------------------------------------------------------------------------
 // Patients
 
+/** Characters of the patient's notes sent to the list, which shows them on one cropped line. */
+const NOTE_PREVIEW_CHARS = 240;
+
 export async function listPatients(
 	db: Db,
 	doctorId: string,
@@ -117,8 +120,9 @@ export async function listPatients(
 				id: patients.id,
 				name: patients.name,
 				birthDate: patients.birthDate,
-				cpf: patients.cpf,
-				phones: patients.phones,
+				// The list shows what identifies the patient (name, age, notes); CPF and phones stay
+				// searchable but are not sent. Only the start of the notes is needed for one line.
+				notePreview: sql<string | null>`left(${patients.note}, ${NOTE_PREVIEW_CHARS})`,
 				lastEncounterOn: lastEncounter
 			})
 			.from(patients)

@@ -2,6 +2,9 @@
 // text goes only inside the areas the doctor marked on it. The text keeps the size the doctor
 // chose; a list that does not fit continues on another page with the same template.
 //
+// A doctor without a template gets the default layout: a blank A4 page with the doctor's name at
+// the top, then the patient, the date and the numbered medications (Alex, 2026-12-22).
+//
 // The layout (wrapping and pages) is pure and unit tested; renderPrescriptionPdf draws it with
 // pdf-lib.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
@@ -26,6 +29,8 @@ export type PrintedItem = {
 };
 
 export type PrescriptionContent = {
+	/** Printed at the top of the default layout; absent with a template (the receituário has it). */
+	doctorName?: string;
 	patientName: string;
 	/** The printed date, already formatted (dd/mm/aaaa). */
 	date: string;
@@ -211,11 +216,19 @@ function printable(font: PDFFont) {
 }
 
 const INK = rgb(0.07, 0.07, 0.07);
+const RULE = rgb(0.6, 0.6, 0.6);
+
+/** The default layout (no template): A4, 2 cm margins, the letter size used for templates by default. */
+export const DEFAULT_LAYOUT = { paper: 'A4' as PaperSize, margin: 56.69, fontSize: 12, doctorNameSize: 16 };
 
 export type RenderedPdf = { bytes: Uint8Array; pages: number };
 
+/**
+ * Renders the prescription over the doctor's template, or in the default layout when `template`
+ * is null.
+ */
 export async function renderPrescriptionPdf(
-	template: TemplateForPdf,
+	template: TemplateForPdf | null,
 	content: PrescriptionContent,
 	meta: { title: string }
 ): Promise<RenderedPdf> {
@@ -225,15 +238,51 @@ export async function renderPrescriptionPdf(
 	pdf.setProducer('FeFa');
 	const regular = await pdf.embedFont(StandardFonts.Helvetica);
 	const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-	const image = template.imageType === 'image/png' ? await pdf.embedPng(template.image) : await pdf.embedJpg(template.image);
 	const clean = printable(regular);
-	const size = template.fontSize;
+	const size = template?.fontSize ?? DEFAULT_LAYOUT.fontSize;
 	const lineHeight = size * LINE_HEIGHT;
 	const measure: Measure = (text, isBold) => (isBold ? bold : regular).widthOfTextAtSize(clean(text), size);
+	const pageSize = PAGE_SIZES[template?.paper ?? DEFAULT_LAYOUT.paper];
 
-	const medsBox = areaBox(template.areas.medications, template);
-	const patientBox = template.areas.patient ? areaBox(template.areas.patient, template) : null;
-	const dateBox = template.areas.date ? areaBox(template.areas.date, template) : null;
+	let medsBox: Box;
+	let patientBox: Box | null = null;
+	let dateBox: Box | null = null;
+	/** Draws what is under the text on every page: the template image, or the doctor's name. */
+	let background: (page: PDFPage) => void;
+	if (template) {
+		const image = template.imageType === 'image/png' ? await pdf.embedPng(template.image) : await pdf.embedJpg(template.image);
+		medsBox = areaBox(template.areas.medications, template);
+		patientBox = template.areas.patient ? areaBox(template.areas.patient, template) : null;
+		dateBox = template.areas.date ? areaBox(template.areas.date, template) : null;
+		const placed = imageBox(template);
+		background = (page) =>
+			page.drawImage(image, {
+				x: placed.x,
+				y: pageSize.height - placed.y - placed.height,
+				width: placed.width,
+				height: placed.height
+			});
+	} else {
+		const { margin, doctorNameSize } = DEFAULT_LAYOUT;
+		const width = pageSize.width - 2 * margin;
+		const nameLines = wrapText(content.doctorName ?? '', width, (text) => bold.widthOfTextAtSize(clean(text), doctorNameSize), true).slice(0, 2);
+		const nameLineHeight = doctorNameSize * LINE_HEIGHT;
+		const ruleY = pageSize.height - margin - nameLines.length * nameLineHeight - 8;
+		const top = ruleY - lineHeight * 1.5;
+		medsBox = { x: margin, top, width, height: top - margin };
+		background = (page) => {
+			nameLines.forEach((line, i) =>
+				page.drawText(clean(line), {
+					x: margin,
+					y: pageSize.height - margin - i * nameLineHeight - doctorNameSize,
+					size: doctorNameSize,
+					font: bold,
+					color: INK
+				})
+			);
+			page.drawLine({ start: { x: margin, y: ruleY }, end: { x: pageSize.width - margin, y: ruleY }, thickness: 0.75, color: RULE });
+		};
+	}
 
 	// Patient and date go at the top of the medication area when they have no area of their own
 	const header: Block[] = [];
@@ -266,15 +315,8 @@ export async function renderPrescriptionPdf(
 	};
 
 	pages.forEach((layout, index) => {
-		const pageSize = PAGE_SIZES[template.paper];
 		const page = pdf.addPage([pageSize.width, pageSize.height]);
-		const placed = imageBox(template);
-		page.drawImage(image, {
-			x: placed.x,
-			y: pageSize.height - placed.y - placed.height,
-			width: placed.width,
-			height: placed.height
-		});
+		background(page);
 		if (patientBox) drawClipped(page, patientBox, `Paciente: ${content.patientName}`);
 		if (dateBox) drawClipped(page, dateBox, content.date);
 		headerLines.forEach((line, i) => drawLine(page, line.text, medsBox.x, medsBox.top - i * lineHeight, false));

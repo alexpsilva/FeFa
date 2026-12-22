@@ -74,6 +74,89 @@ test('a doctor registers a patient and their consultations', async ({ page }) =>
 	await page.getByRole('button', { name: 'Buscar' }).click();
 	await expect(page.getByTestId('patient-list')).toContainText(`${name} Editado`);
 	await expect(page.getByTestId('patient-list')).toContainText('Última consulta 15/04/2026');
+	// The list identifies the patient by name and age; CPF and phones stay on the patient's page
+	await expect(page.getByTestId('patient-list')).toContainText(' anos');
+	await expect(page.getByTestId('patient-list')).not.toContainText('(21) 98765-4321');
+});
+
+test('the patient list shows the notes on one cropped line instead of CPF and phone', async ({ page, playwright, baseURL }) => {
+	const email = uniqueEmail('lista');
+	await db()`insert into users (name, email) values ('Dra. Lista Teste', ${email})`;
+	await page.context().addCookies(await sessionCookies(email, baseURL!));
+	const api = await playwright.request.newContext({
+		baseURL,
+		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
+		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
+	});
+	const note = 'Alergia a dipirona. Acompanha a mãe nas consultas. ' + 'Observação fictícia bem comprida. '.repeat(12);
+	await api.post('/pacientes/novo', {
+		form: { name: uniqueName('Lista'), birthDate: '1990-07-21', cpf: '529.982.247-25', phones: '21987654321', note }
+	});
+	await api.dispose();
+	await page.goto('/pacientes');
+	const list = page.getByTestId('patient-list');
+	await expect(list).toContainText(' anos');
+	await expect(list.getByTestId('patient-note')).toContainText('Alergia a dipirona.');
+	await expect(list).not.toContainText('529.982.247-25');
+	await expect(list).not.toContainText('98765-4321');
+	// One line, cropped to the row's width
+	const noteBox = (await list.getByTestId('patient-note').boundingBox())!;
+	expect(noteBox.height).toBeLessThan(30);
+	await expectNoSidewaysScroll(page);
+	// Search by CPF and phone still finds the patient
+	await page.getByLabel('Buscar paciente').fill('52998224725');
+	await page.getByRole('button', { name: 'Buscar' }).click();
+	await expect(page.getByText('1 resultado')).toBeVisible();
+	await page.getByLabel('Buscar paciente').fill('98765-4321');
+	await page.getByRole('button', { name: 'Buscar' }).click();
+	await expect(page.getByText('1 resultado')).toBeVisible();
+});
+
+test('the name at the top opens a menu with the settings and Sair', async ({ page }) => {
+	await signIn(page);
+	const menu = page.getByTestId('user-menu');
+	await expect(page.getByRole('link', { name: 'Modelo de receita' })).toBeHidden();
+	await menu.getByText(DOCTOR_A.name).click();
+	await expect(menu.getByRole('button', { name: 'Sair' })).toBeVisible();
+	await expectNoSidewaysScroll(page);
+	// A click outside closes it
+	await page.getByRole('heading', { name: 'Pacientes' }).click();
+	await expect(menu.getByRole('button', { name: 'Sair' })).toBeHidden();
+	await menu.getByText(DOCTOR_A.name).click();
+	await menu.getByRole('link', { name: 'Modelo de receita' }).click();
+	await expect(page.getByRole('heading', { name: 'Modelo de receita' })).toBeVisible();
+	// The menu closes after moving to another page
+	await expect(menu.getByRole('button', { name: 'Sair' })).toBeHidden();
+	// The file button speaks Portuguese, whatever the browser's language
+	await expect(page.getByText('Escolher imagem')).toBeVisible();
+	await expect(page.getByTestId('chosen-file')).toHaveText('Nenhuma imagem escolhida');
+});
+
+test('a doctor without a template downloads a prescription in the default layout', async ({ page, baseURL, playwright }) => {
+	const email = uniqueEmail('semmodelo');
+	await db()`insert into users (name, email) values ('Dra. Sem Modelo', ${email})`;
+	await page.context().addCookies(await sessionCookies(email, baseURL!));
+	const api = await playwright.request.newContext({
+		baseURL,
+		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
+		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
+	});
+	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Padrao'), phones: '' } });
+	const patientUrl = new URL(created.url()).pathname;
+	await api.post(`${patientUrl}/consultas/nova`, {
+		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' }
+	});
+	await api.dispose();
+	await page.goto(patientUrl);
+	const prescription = page.getByTestId('current-prescription');
+	await expect(prescription.getByTestId('no-template-hint')).toContainText('folha A4 em branco');
+	await expect(prescription.getByRole('link', { name: 'Cadastre seu modelo de receita' })).toHaveAttribute('href', '/modelo-receita');
+	const downloading = page.waitForEvent('download');
+	await prescription.getByRole('button', { name: 'Baixar PDF' }).click();
+	expect((await downloading).suggestedFilename()).toMatch(/^receita-padrao-[a-z0-9-]+\.pdf$/);
+	await page.reload();
+	await expect(page.getByTestId('issued-prescriptions')).toContainText('prescrição atual');
+	await expectNoSidewaysScroll(page);
 });
 
 test('leaving a form with unsaved text asks first', async ({ page }) => {

@@ -34,6 +34,7 @@
 	let imageUrl = $state<string | null>(start.imageUrl);
 	let natural = $state<{ width: number; height: number } | null>(start.natural);
 	let preparing = $state(false);
+	let chosenName = $state<string | null>(null);
 	let fileInput = $state<HTMLInputElement>();
 	let overlay = $state<HTMLDivElement>();
 	let drag: { kind: Kind; x0: number; y0: number } | null = null;
@@ -101,6 +102,7 @@
 	async function chooseFile() {
 		const file = fileInput?.files?.[0];
 		if (!file) return;
+		chosenName = file.name;
 		preparing = true;
 		try {
 			const ready = await prepare(file).catch(() => file);
@@ -144,16 +146,27 @@
 
 		{#if data.canWrite}
 			<div class="card space-y-2 p-4">
-				<label for="image" class="font-medium">{data.template ? 'Trocar a imagem' : 'Imagem do receituário'}</label>
-				<input
-					id="image"
-					name="image"
-					type="file"
-					accept="image/png,image/jpeg"
-					bind:this={fileInput}
-					onchange={chooseFile}
-					class="block w-full text-sm"
-				/>
+				<p id="image-title" class="font-medium">{data.template ? 'Trocar a imagem' : 'Imagem do receituário'}</p>
+				<!-- The browser's own file button speaks the browser's language: a Portuguese button
+				     opens the same (visually hidden) input -->
+				<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+					<input
+						id="image"
+						name="image"
+						type="file"
+						accept="image/png,image/jpeg"
+						aria-labelledby="image-title"
+						bind:this={fileInput}
+						onchange={chooseFile}
+						class="peer sr-only"
+					/>
+					<label
+						for="image"
+						class="btn-secondary min-h-9 cursor-pointer px-3 py-1 text-sm peer-focus-visible:ring-2 peer-focus-visible:ring-brand-600 peer-focus-visible:ring-offset-2"
+						>Escolher imagem</label
+					>
+					<span class="min-w-0 truncate text-sm text-slate-600" data-testid="chosen-file">{chosenName ?? 'Nenhuma imagem escolhida'}</span>
+				</div>
 				<p class="text-xs text-slate-500">PNG ou JPG, até 4 MB. Fotos grandes são reduzidas antes do envio.</p>
 				{#if preparing}<p class="text-sm text-slate-600">Preparando a imagem…</p>{/if}
 			</div>

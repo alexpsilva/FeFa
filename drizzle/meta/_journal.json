@@ -50,6 +50,13 @@
       "when": 1797899027517,
       "tag": "0006_password_login",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797905241183,
+      "tag": "0007_issued_without_template",
+      "breakpoints": true
     }
   ]
 }
