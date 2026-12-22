@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import {
-	adminAccessEvents,
 	auditEvents,
 	encounters,
 	medications,
@@ -18,7 +17,6 @@ import {
 	deleteTestDoctor,
 	getUser,
 	listUsers,
-	logAdminAccess,
 	purgeExpiredTestDoctors,
 	setDoctorActive,
 	updateDoctor
@@ -51,19 +49,17 @@ async function withRecords(doctorId: string, adminId: string) {
 			}
 		]
 	});
-	await logAdminAccess(db, adminId, doctorId, '/pacientes', 'GET');
 	return patient;
 }
 
 async function countOwned(doctorId: string) {
-	const [row] = await db.execute<{ p: number; e: number; i: number; m: number; a: number; l: number }>(sql`
+	const [row] = await db.execute<{ p: number; e: number; i: number; m: number; a: number }>(sql`
 		select
 			(select count(*)::int from patients where doctor_id = ${doctorId}) as p,
 			(select count(*)::int from encounters where doctor_id = ${doctorId}) as e,
 			(select count(*)::int from prescription_items where doctor_id = ${doctorId}) as i,
 			(select count(*)::int from medications where doctor_id = ${doctorId}) as m,
-			(select count(*)::int from audit_events where actor_id = ${doctorId} or entity_id = ${doctorId}) as a,
-			(select count(*)::int from admin_access_events where user_id = ${doctorId}) as l`);
+			(select count(*)::int from audit_events where actor_id = ${doctorId} or entity_id = ${doctorId}) as a`);
 	return row;
 }
 
@@ -110,7 +106,7 @@ describe('test doctors', () => {
 		expect(await countOwned(doctor.id)).toMatchObject({ p: 1, e: 1, i: 1, m: 1 });
 
 		expect(await deleteTestDoctor(db, doctor.id)).toBe(true);
-		expect(await countOwned(doctor.id)).toEqual({ p: 0, e: 0, i: 0, m: 0, a: 0, l: 0 });
+		expect(await countOwned(doctor.id)).toEqual({ p: 0, e: 0, i: 0, m: 0, a: 0 });
 		expect(await db.select().from(users).where(eq(users.id, doctor.id))).toEqual([]);
 		expect(await countOwned(real.id)).toEqual(before);
 		// A real doctor is never deleted this way
@@ -147,7 +143,6 @@ describe('the database guard against deleting real data', () => {
 			db.delete(patients).where(eq(patients.id, patient.id)),
 			db.delete(medications).where(eq(medications.doctorId, real.id)),
 			db.delete(auditEvents).where(eq(auditEvents.actorId, real.id)),
-			db.delete(adminAccessEvents).where(eq(adminAccessEvents.userId, real.id)),
 			db.delete(users).where(eq(users.id, real.id)),
 			db.delete(users).where(eq(users.id, admin.id)),
 			// The shared catalog too

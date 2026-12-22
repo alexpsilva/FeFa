@@ -9,7 +9,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from './db';
 import {
-	adminAccessEvents,
 	auditEvents,
 	encounters,
 	medications,
@@ -173,22 +172,6 @@ export async function userHistory(db: Db, id: string) {
 		.orderBy(desc(auditEvents.at));
 }
 
-/** Records one page an admin opened in "Ver como", or one write in "Entrar como". */
-export async function logAdminAccess(db: Db, adminId: string, userId: string, path: string, method = 'GET') {
-	await db.insert(adminAccessEvents).values({ adminId, userId, method, path: path.slice(0, 500) });
-}
-
-/** The latest pages admins opened in this doctor's records, newest first. */
-export async function adminAccessLog(db: Db, userId: string, limit = 50) {
-	return db
-		.select({ method: adminAccessEvents.method, path: adminAccessEvents.path, at: adminAccessEvents.at, adminName: users.name })
-		.from(adminAccessEvents)
-		.innerJoin(users, eq(users.id, adminAccessEvents.adminId))
-		.where(eq(adminAccessEvents.userId, userId))
-		.orderBy(desc(adminAccessEvents.at))
-		.limit(limit);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Test doctors
 
@@ -223,7 +206,6 @@ async function purge(tx: Tx, ids: string[]): Promise<number> {
 	await tx
 		.delete(auditEvents)
 		.where(or(inArray(auditEvents.actorId, ids), and(eq(auditEvents.entity, 'user'), inArray(auditEvents.entityId, ids))));
-	await tx.delete(adminAccessEvents).where(inArray(adminAccessEvents.userId, ids));
 	await tx.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
 	const deleted = await tx
 		.delete(users)

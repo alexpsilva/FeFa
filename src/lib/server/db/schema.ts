@@ -326,30 +326,6 @@ export const auditEvents = pgTable(
 	(t) => [index('audit_events_entity_idx').on(t.entity, t.entityId, t.at)]
 );
 
-/**
- * Every page an admin opened in "Ver como", and every write in "Entrar como" on a test doctor:
- * which admin, whose records and which address, so access to clinical data by an admin is always
- * on record.
- */
-export const adminAccessEvents = pgTable(
-	'admin_access_events',
-	{
-		id: uuid('id').primaryKey().defaultRandom(),
-		adminId: uuid('admin_id')
-			.notNull()
-			.references(() => users.id),
-		/** The doctor whose records were shown. */
-		userId: uuid('user_id')
-			.notNull()
-			.references(() => users.id),
-		/** GET for a page opened; POST for a write, which only "Entrar como" on a test doctor allows. */
-		method: text('method').notNull().default('GET'),
-		path: text('path').notNull(),
-		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
-	},
-	(t) => [index('admin_access_events_user_idx').on(t.userId, t.at)]
-);
-
 /** A rectangle on the template image, as fractions (0 to 1) of its width and height. */
 export type TemplateArea = { x: number; y: number; w: number; h: number };
 /** Where text may go on a template: the medication list always; patient and date only if marked. */

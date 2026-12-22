@@ -14,7 +14,6 @@ import { getDb } from '#lib/server/config.ts';
 import { findActiveUser, findDoctor } from '#lib/server/auth/accounts.ts';
 import { clearSession, clearViewAs, resolveSession, VIEW_AS_COOKIE } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
-import { logAdminAccess } from '#lib/server/users.ts';
 
 type Area = 'clinical' | 'admin' | 'home' | 'public';
 
@@ -121,9 +120,6 @@ async function authorize(event: RequestEvent): Promise<void> {
 
 	locals.doctorId = doctor.id;
 	locals.viewAs = { doctor, canWrite };
-	if (event.route.id !== MEDICATION_SUGGESTIONS) {
-		await logAdminAccess(db, user.id, doctor.id, event.url.pathname + event.url.search, event.request.method);
-	}
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
