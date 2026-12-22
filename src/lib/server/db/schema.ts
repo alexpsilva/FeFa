@@ -238,6 +238,31 @@ export const medications = pgTable(
 );
 
 /**
+ * Brand names that lead to a medication of the shared catalog, so typing "Rivotril" suggests
+ * "Clonazepam 2 mg, comprimido". Only catalog rows (no doctor) have brand names: the database
+ * refuses any other. Loaded by migrations from data/catalogo-inicial.txt, read-only for everyone.
+ * Picking a suggestion found by its brand still records the catalog (generic) name.
+ */
+export const medicationBrands = pgTable(
+	'medication_brands',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		medicationId: uuid('medication_id')
+			.notNull()
+			.references(() => medications.id),
+		/** As shown in suggestions, e.g. "Rivotril". */
+		brand: text('brand').notNull(),
+		/** Lowercased brand without accents, for search. */
+		brandSearch: text('brand_search').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		uniqueIndex('medication_brands_medication_brand_key').on(t.medicationId, t.brandSearch),
+		index('medication_brands_brand_search_trgm_idx').using('gin', sql`${t.brandSearch} gin_trgm_ops`)
+	]
+);
+
+/**
  * One medication in a patient's prescription, from the encounter where the doctor started it to
  * the encounter where it was stopped (null while it is still taken). A dose change stops the item
  * and starts a new one that points back to it with `replacesId`. The prescription at any moment

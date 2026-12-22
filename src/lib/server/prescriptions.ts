@@ -2,7 +2,8 @@
 // signed-in doctor's id and only reads or changes that doctor's data. The shared catalog (rows
 // with no doctor) is read-only; medications a doctor registers are visible to that doctor only.
 // The database enforces the same boundary (see drizzle/0001_prescription.sql).
-import { and, asc, eq, exists, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNull, not, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { normalizeName } from '#lib/format.ts';
 import {
 	changesAt,
@@ -19,6 +20,7 @@ import type { PrescriptionFormValues } from './forms';
 import {
 	auditEvents,
 	encounters,
+	medicationBrands,
 	medications,
 	patients,
 	prescriptionItems,
@@ -65,26 +67,67 @@ const usableMedication = (doctorId: string) => or(isNull(medications.doctorId), 
 // Medication catalog
 
 /**
- * Suggestions for the medication field: names that start with the text first. The same query
- * checks that the account is an active doctor, so this read needs no separate account lookup
- * (see hooks.server.ts): a deactivated account gets no suggestions.
+ * Suggestions for the medication field: names or brand names that start with the text first.
+ * Brand names exist only for the shared catalog; a suggestion found by its brand carries that
+ * brand so the field can show it, but picking it records the catalog (generic) name. A doctor's
+ * own medication with the same name as a catalog one is left out, so the name appears once. The
+ * same query checks that the account is an active doctor, so this read needs no separate account
+ * lookup (see hooks.server.ts): a deactivated account gets no suggestions.
  */
-export async function searchMedications(db: Db, doctorId: string, query: string) {
+export async function searchMedications(
+	db: Db,
+	doctorId: string,
+	query: string
+): Promise<{ id: string; name: string; brand: string | null }[]> {
 	const q = normalizeName(query);
 	if (!q) return [];
 	const pattern = `%${escapeLike(q)}%`;
+	const prefix = `${escapeLike(q)}%`;
 	const activeDoctor = exists(
 		db
 			.select({ one: sql`1` })
 			.from(users)
 			.where(and(eq(users.id, doctorId), eq(users.role, 'doctor'), eq(users.active, true), notExpired()))
 	);
+	const brandMatch = (like: string) =>
+		db
+			.select({ one: sql`1` })
+			.from(medicationBrands)
+			.where(and(eq(medicationBrands.medicationId, medications.id), sql`${medicationBrands.brandSearch} like ${like}`));
+	const catalog = alias(medications, 'catalog');
+	const sameAsCatalog = exists(
+		db
+			.select({ one: sql`1` })
+			.from(catalog)
+			.where(and(isNull(catalog.doctorId), eq(catalog.nameSearch, medications.nameSearch)))
+	);
+	const nameMatches = sql`${medications.nameSearch} like ${pattern}`;
 	return db
-		.select({ id: medications.id, name: medications.name })
+		.select({
+			id: medications.id,
+			name: medications.name,
+			// Table-qualified by hand: in a select list Drizzle writes columns without their table.
+			brand: sql<string | null>`case when "medications"."name_search" like ${pattern} then null else (
+				select b."brand" from "medication_brands" b
+				where b."medication_id" = "medications"."id" and b."brand_search" like ${pattern}
+				order by case when b."brand_search" like ${prefix} then 0 else 1 end, b."brand_search"
+				limit 1
+			) end`
+		})
 		.from(medications)
-		.where(and(activeDoctor, usableMedication(doctorId), ilike(medications.nameSearch, pattern)))
+		.where(
+			and(
+				activeDoctor,
+				usableMedication(doctorId),
+				or(isNull(medications.doctorId), not(sameAsCatalog)),
+				or(nameMatches, exists(brandMatch(pattern)))
+			)
+		)
 		.orderBy(
-			sql`case when ${medications.nameSearch} like ${`${escapeLike(q)}%`} then 0 else 1 end`,
+			sql`case when ${medications.nameSearch} like ${prefix} then 0 when ${exists(brandMatch(prefix))} then 1 else 2 end`,
+			// Strengths in numeric order: "50 mg" before "100 mg"
+			sql`substring(${medications.nameSearch} from '^[^0-9]*')`,
+			sql`replace(replace(substring(${medications.nameSearch} from '[0-9][0-9.,]*'), '.', ''), ',', '.')::numeric nulls first`,
 			asc(medications.nameSearch)
 		)
 		.limit(SUGGESTION_LIMIT);

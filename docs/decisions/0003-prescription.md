@@ -22,4 +22,4 @@ Doctors spend much of their day keeping track of the medications a patient takes
 ## Later
 
 - Printing or exporting the prescription at a given moment as PDF, using a template each doctor configures (header with their name, footer with phone and address). Whether medications from other doctors appear on it is still to be decided.
-- The starting catalog was written without the official Rename 2024 file at hand (the build environment could not download it) and should be checked against it. Brand names (for example from the CMED price list) may be added later.
+- The starting catalog was written without the official Rename 2024 file at hand (the build environment could not download it) and should be checked against it. It was extended from the CMED price list, with brand names, in [decision 0008](0008-catalog-from-cmed.md).
