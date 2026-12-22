@@ -138,12 +138,16 @@ test('a doctor marks the areas of a prescription template and downloads a prescr
 	const headers = { origin: baseURL! };
 	const created = await page.request.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '' }, headers });
 	const patientUrl = new URL(created.url()).pathname;
-	await page.request.post(`${patientUrl}/consultas/nova`, {
+	expect(patientUrl).toMatch(/^\/pacientes\/[0-9a-f-]{36}$/);
+	const encounter = await page.request.post(`${patientUrl}/consultas/nova`, {
 		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' },
 		headers
 	});
+	expect(new URL(encounter.url()).pathname).toBe(patientUrl);
 	await page.goto(patientUrl);
 	const prescription = page.getByTestId('current-prescription');
+	await expect(prescription).toContainText('Remédio Fictício 10 mg');
+	await expect(prescription.getByTestId('export-prescription')).toBeVisible();
 	const downloading = page.waitForEvent('download');
 	await prescription.getByRole('button', { name: 'Baixar PDF' }).click();
 	expect((await downloading).suggestedFilename()).toMatch(/^receita-receita-[a-z0-9-]+\.pdf$/);
