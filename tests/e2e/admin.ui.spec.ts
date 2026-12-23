@@ -112,6 +112,13 @@ test('"Entrar como" on a test doctor works like the doctor’s own FeFa, then "E
 	await page.getByRole('button', { name: `Entrar como ${name}` }).click();
 	const frame = page.frameLocator('iframe');
 	await expect(frame.getByTestId('view-as-banner')).toContainText('as gravações valem');
+	// First the professional data, as for any doctor
+	await expect(frame.getByRole('heading', { name: 'Antes de começar' })).toBeVisible();
+	await frame.getByLabel('Número do CRM').fill('123456');
+	await frame.getByLabel('Estado do CRM').selectOption('RJ');
+	await frame.getByLabel('Endereço do consultório').fill('Rua do Consultório Fictício, 10, Rio de Janeiro - RJ');
+	await frame.getByRole('button', { name: 'Salvar e começar' }).click();
+	await expect(frame.getByRole('status')).toContainText('Dados salvos.');
 	await frame.getByRole('link', { name: '+ Novo paciente' }).click();
 	const patient = uniqueName('Paciente de teste');
 	await frame.getByLabel('Nome').fill(patient);

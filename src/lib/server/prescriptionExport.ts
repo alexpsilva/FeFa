@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentPrescription, prescriptionAfter, type TimelineItem } from '#lib/prescription.ts';
-import { formatCpf, formatDate } from '#lib/format.ts';
+import { formatCpf, formatDate, formatPhone } from '#lib/format.ts';
+import { formatCrm, type DoctorProfile } from '#lib/doctorProfile.ts';
 import type { Db } from './db';
 import {
 	issuedPrescriptions,
@@ -170,6 +171,7 @@ export async function samplePdf(db: Db, doctorId: string, today: string) {
 	if (!template) return null;
 	const content: PrescriptionContent = {
 		patientName: 'Paciente de Exemplo da Silva',
+		patientAddress: 'Rua das Flores, 123, apto 45, Centro, Rio de Janeiro - RJ',
 		patientCpf: '123.456.789-09',
 		date: formatDate(today),
 		items: [
@@ -192,7 +194,10 @@ export type ExportOptions = {
 	today: string;
 };
 
-export type ExportRefusal = { exportError: string };
+export type ExportRefusal = { exportError: string; needsAddress?: true };
+
+/** Lei 5.991/1973, art. 35: the prescription carries the patient's address (Alex, 2026-12-23). */
+export const NEEDS_ADDRESS = 'Para gerar a receita, cadastre o endereço do paciente. A lei pede o endereço na receita.';
 
 const printed = (i: TimelineItem): PrintedItem => ({
 	medicationName: i.medicationName,
@@ -204,8 +209,9 @@ const printed = (i: TimelineItem): PrintedItem => ({
 
 /**
  * Exports a patient's prescription with the doctor's current template, or in the default layout
- * (blank A4 headed by the doctor's name) when the doctor has no template. When the same
- * prescription was already exported (same patient name and CPF, date, medications, template version or
+ * (blank A4 headed by the doctor's name, CRM, office address and phone) when the doctor has no
+ * template. Refused while the patient has no address, which the law asks for on the prescription. When the same
+ * prescription was already exported (same patient name, address and CPF, date, medications, template version or
  * default layout with the same doctor's name, and options), returns that stored PDF instead of
  * making a new one. Returns the issued prescription's id, or a refusal with a message for the
  * doctor.
@@ -219,6 +225,8 @@ export async function exportPrescription(
 	const patient = await getPatient(db, doctorId, patientId);
 	if (!patient) return null;
 	if (options.encounterId !== null && !isUuid(options.encounterId)) return null;
+	const patientAddress = patient.address?.trim();
+	if (!patientAddress) return { exportError: NEEDS_ADDRESS, needsAddress: true };
 	const timeline = await loadTimeline(db, doctorId, patient.id);
 	let items: TimelineItem[];
 	let prescribedOn: string;
@@ -237,12 +245,14 @@ export async function exportPrescription(
 		return { exportError: 'Não há medicamentos para imprimir nesta prescrição.' };
 	}
 	const template = await fullTemplate(db, doctorId);
-	// The default layout prints the doctor's name; a template's receituário already has it
-	const doctorName = template ? null : await nameOf(db, doctorId);
+	// The default layout prints the doctor's name, CRM, office address and phone; a template's
+	// receituário already has them
+	const doctor = template ? null : await doctorHeader(db, doctorId);
 
 	const content: PrescriptionContent = {
-		...(doctorName !== null && { doctorName }),
+		...(doctor !== null && { doctorName: doctor.name, doctorDetails: doctor.details }),
 		patientName: patient.name,
+		patientAddress,
 		patientCpf: patient.cpf ? formatCpf(patient.cpf) : null,
 		date: formatDate(prescribedOn),
 		items: own,
@@ -252,7 +262,8 @@ export async function exportPrescription(
 		.update(
 			JSON.stringify({
 				// 2: name without "Paciente:", CPF, other doctors' medications without a heading
-				v: 2,
+				// 3: patient's address; doctor's CRM, office address and phone in the default layout
+				v: 3,
 				templateId: template?.id ?? null,
 				encounterId: options.encounterId,
 				prescribedOn,
@@ -299,9 +310,22 @@ export async function exportPrescription(
 	return raced ? { id: raced.id, reused: true } : null;
 }
 
-async function nameOf(db: Db, doctorId: string) {
-	const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, doctorId));
-	return row?.name ?? '';
+/** The default layout's header: the doctor's name, then "CRM-RJ 123456", office address and phone. */
+async function doctorHeader(db: Db, doctorId: string) {
+	const [row] = await db
+		.select({ name: users.name, crmNumber: users.crmNumber, crmUf: users.crmUf, officeAddress: users.officeAddress, phone: users.phone })
+		.from(users)
+		.where(eq(users.id, doctorId));
+	if (!row) return { name: '', details: [] };
+	return { name: row.name, details: doctorDetails(row) };
+}
+
+export function doctorDetails(p: DoctorProfile): string[] {
+	const details: string[] = [];
+	if (p.crmNumber && p.crmUf) details.push(formatCrm(p.crmUf, p.crmNumber));
+	if (p.officeAddress?.trim()) details.push(p.officeAddress.trim());
+	if (p.phone) details.push(`Tel. ${formatPhone(p.phone)}`);
+	return details;
 }
 
 /** The patient's issued prescriptions, newest first, without the PDF bytes. */

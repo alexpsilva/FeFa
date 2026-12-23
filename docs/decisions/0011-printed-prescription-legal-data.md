@@ -1,0 +1,15 @@
+# 0011: The data the law asks for on the printed prescription
+
+Date: 2026-12-23. Approved by Alex the same day (design first, then implementation).
+
+## Context
+
+With the digital prescription left for later ([decision 0010](0010-digital-prescription-not-now.md)), FeFa only prints the prescription for the doctor to sign by hand. Lei 5.991/1973, art. 35, asks for the patient's name and home address, how to take each medication, the date, the signature, the practice address and the professional registration number. A stamp is optional (CFM opinion 1/2014). The PDF had no patient address, and its default layout (no template) printed only the doctor's name.
+
+## Decision
+
+- **Doctor's professional data.** `users` gets `crm_number` (digits), `crm_uf` (one of the 27 states), `office_address` and an optional `phone` (digits). The first three are required for a doctor; admins have none (the database refuses them on non-doctors). The CPF and RQE that decision 0010 listed for the digital prescription are not needed on paper and were left out, as was a stamp image.
+- **Collected before the doctor uses FeFa** (Alex: required data must be collected before the doctor starts using the system). Until the three are filled in, `hooks.server.ts` sends every clinical page to "Meus dados" (`/meus-dados`) and refuses every other clinical form before its action runs. Afterwards "Meus dados" stays in the user menu for changes. The doctor fills it in; an admin cannot, except for a test doctor in "Entrar como", like any other doctor flow. In read-only "Ver como" the admin sees exactly what the doctor sees, "Meus dados" included. The Usuários screen shows the data read-only, and every change goes to the account's history (`audit_events`, action `profile_update`, with the previous values).
+- **Patient's address.** It stays optional when the patient is added or edited (Alex), with a note under the field that without it no prescription can be generated. The export is refused on the server while the patient has no address, and the patient page says why, with a link to edit the patient, instead of the export buttons.
+- **What the PDF prints.** With or without a template: the patient's name, address and CPF (when registered), in that order. Without a template, the header has the doctor's name, then in smaller letters "CRM-RJ 123456", the office address and the phone when there is one. With a template, the doctor's data is not printed, since the doctor's own pad has it. In a template's patient area, the address goes under the name and the CPF under it; when the CPF does not fit on its own line it follows the name. The address is never cut: when it does not fit whole in the patient area, it goes at the top of the medication area. The template screen says so, and "Ver exemplo" shows a fictional address.
+- **Issued PDFs.** Stay exactly as they were printed. The content hash changed version (3) and now covers the patient's address and the doctor's data, so the next export makes a new PDF, and a change in either makes a new one too.

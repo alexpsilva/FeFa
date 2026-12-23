@@ -8,7 +8,7 @@ test('a doctor sets a password from the link and signs in with email and passwor
 	const email = uniqueEmail('navegador');
 	const name = uniqueName('Dra.');
 	// A doctor with no patients yet
-	const [doctor] = await db()`insert into users (name, email) values (${name}, ${email}) returning id`;
+	const [doctor] = await db()`insert into users (name, email, crm_number, crm_uf, office_address) values (${name}, ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ') returning id`;
 	const [admin] = await db()`select id from users where role = 'admin' limit 1`;
 	// The link exactly as createPasswordLink stores it: only the hash of the token
 	const token = 'A'.repeat(21) + Math.random().toString(36).slice(2, 12).padEnd(22, 'b');

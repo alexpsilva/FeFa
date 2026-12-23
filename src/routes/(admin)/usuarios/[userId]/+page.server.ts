@@ -1,4 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { isProfileComplete, type DoctorProfile } from '#lib/doctorProfile.ts';
+import { formatPhone } from '#lib/format.ts';
 import { getDb } from '#lib/server/config.ts';
 import { createPasswordLink, mayGetPasswordLink, PASSWORD_LINK_HOURS } from '#lib/server/auth/password-links.ts';
 import { setViewAs } from '#lib/server/auth/session.ts';
@@ -10,14 +12,43 @@ import type { Actions, PageServerLoad } from './$types';
 
 type Change = { at: Date; actorName: string; text: string };
 
+const PROFILE_FIELDS: { key: keyof DoctorProfile; label: string; show: (v: string) => string }[] = [
+	{ key: 'crmNumber', label: 'número do CRM', show: (v) => v },
+	{ key: 'crmUf', label: 'estado do CRM', show: (v) => v },
+	{ key: 'officeAddress', label: 'endereço do consultório', show: (v) => `“${v}”` },
+	{ key: 'phone', label: 'telefone', show: formatPhone }
+];
+
 /** Turns the account's audit events into readable lines, newest first. */
 function describeHistory(
-	current: { name: string; email: string | null },
+	current: { name: string; email: string | null } & DoctorProfile,
 	events: Awaited<ReturnType<typeof userHistory>>
 ): Change[] {
 	let after = { name: current.name, email: current.email ?? '' };
+	let profileAfter: DoctorProfile = {
+		crmNumber: current.crmNumber,
+		crmUf: current.crmUf,
+		officeAddress: current.officeAddress,
+		phone: current.phone
+	};
 	return events.map((e) => {
 		let text: string;
+		if (e.action === 'profile_update') {
+			const before = (e.before ?? {}) as DoctorProfile;
+			if (!isProfileComplete(before)) text = 'Dados profissionais preenchidos';
+			else {
+				const parts = PROFILE_FIELDS.filter((f) => (before[f.key] ?? null) !== (profileAfter[f.key] ?? null)).map((f) => {
+					const from = before[f.key];
+					const to = profileAfter[f.key];
+					if (!from) return `${f.label} incluído: ${f.show(to!)}`;
+					if (!to) return `${f.label} removido`;
+					return `${f.label} de ${f.show(from)} para ${f.show(to)}`;
+				});
+				text = parts.length ? `Dados profissionais alterados: ${parts.join('; ')}` : 'Dados profissionais salvos';
+			}
+			profileAfter = { crmNumber: before.crmNumber ?? null, crmUf: before.crmUf ?? null, officeAddress: before.officeAddress ?? null, phone: before.phone ?? null };
+			return { at: e.at, actorName: e.actorName, text };
+		}
 		if (e.action === 'create') text = current.email === null ? 'Médico de teste criado' : 'Usuário cadastrado';
 		else if (e.action === 'activate') text = 'Acesso reativado';
 		else if (e.action === 'deactivate') text = 'Acesso desativado';

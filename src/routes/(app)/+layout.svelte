@@ -34,7 +34,10 @@
 			<UserMenu
 				name={data.doctor.name}
 				email={data.doctor.email}
-				links={[{ href: '/modelo-receita', label: 'Modelo de receita' }]}
+				links={[
+					{ href: '/meus-dados', label: 'Meus dados' },
+					{ href: '/modelo-receita', label: 'Modelo de receita' }
+				]}
 				signOut={!data.viewAs}
 			/>
 		</div>

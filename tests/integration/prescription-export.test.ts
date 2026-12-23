@@ -7,12 +7,14 @@ import {
 	exportPrescription,
 	issuedForPatient,
 	issuedPdf,
+	NEEDS_ADDRESS,
 	samplePdf,
 	saveTemplate,
 	TemplateError,
 	templateImage
 } from '../../src/lib/server/prescriptionExport';
 import type { PrescriptionInput } from '../../src/lib/server/prescriptions';
+import { updateProfile } from '../../src/lib/server/profile';
 import { createPatient, updatePatient } from '../../src/lib/server/records';
 import { createTestDoctor, deleteTestDoctor } from '../../src/lib/server/users';
 import { whitePng } from '../support/png';
@@ -23,6 +25,9 @@ afterAll(close);
 beforeEach(() => truncateAll(db));
 
 const TODAY = '2026-12-22';
+const ADDRESS = 'Rua Fictícia, 1, Centro, Rio de Janeiro - RJ';
+/** A patient with an address: the law asks for it on the prescription, so FeFa needs it to export. */
+const withAddress = (overrides: Parameters<typeof patientInput>[0] = {}) => patientInput({ address: ADDRESS, ...overrides });
 const AREAS = {
 	medications: { x: 0.1, y: 0.25, w: 0.8, h: 0.55 },
 	patient: { x: 0.1, y: 0.15, w: 0.8, h: 0.05 },
@@ -56,7 +61,7 @@ const prescribe = (...items: { name: string; other?: string }[]): PrescriptionIn
 async function setup() {
 	const doctor = await createDoctor(db);
 	await saveTemplate(db, doctor.id, template());
-	const patient = await createPatient(db, doctor.id, patientInput({ name: 'Paciente Fictício' }));
+	const patient = await createPatient(db, doctor.id, withAddress({ name: 'Paciente Fictício' }));
 	const encounter = await createEncounter(
 		db,
 		doctor.id,
@@ -143,7 +148,7 @@ describe('exporting a prescription', () => {
 		const newTemplate = await exported(db, doctor.id, patient.id, base);
 		expect(newTemplate.reused).toBe(false);
 
-		await updatePatient(db, doctor.id, patient.id, patientInput({ name: 'Paciente Fictício Renomeado' }));
+		await updatePatient(db, doctor.id, patient.id, withAddress({ name: 'Paciente Fictício Renomeado' }));
 		const renamed = await exported(db, doctor.id, patient.id, base);
 		expect(renamed.reused).toBe(false);
 
@@ -163,7 +168,7 @@ describe('exporting a prescription', () => {
 
 	it('explains when there are no medications to print', async () => {
 		const doctor = await createDoctor(db);
-		const patient = await createPatient(db, doctor.id, patientInput());
+		const patient = await createPatient(db, doctor.id, withAddress());
 		const encounter = await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Só de outro', other: 'Dr. X' }));
 		expect(await exportPrescription(db, doctor.id, patient.id, { encounterId: encounter!.id, includeOtherDoctors: false, today: TODAY })).toEqual({
 			exportError: expect.stringContaining('Não há medicamentos')
@@ -172,7 +177,7 @@ describe('exporting a prescription', () => {
 
 	it('exports without a template in the default layout, kept and reused like any other', async () => {
 		const doctor = await createDoctor(db, { name: 'Dra. Sem Modelo' });
-		const patient = await createPatient(db, doctor.id, patientInput({ name: 'Paciente Fictício' }));
+		const patient = await createPatient(db, doctor.id, withAddress({ name: 'Paciente Fictício' }));
 		await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Losartana 50 mg' }));
 		const base = { encounterId: null, includeOtherDoctors: false, today: TODAY };
 
@@ -198,12 +203,64 @@ describe('exporting a prescription', () => {
 	});
 });
 
+describe('data the law asks for on the prescription', () => {
+	it('refuses to export while the patient has no address, and stores nothing', async () => {
+		const doctor = await createDoctor(db);
+		const patient = await createPatient(db, doctor.id, patientInput({ address: null }));
+		await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Losartana 50 mg' }));
+		const base = { encounterId: null, includeOtherDoctors: false, today: TODAY };
+		expect(await exportPrescription(db, doctor.id, patient.id, base)).toEqual({ exportError: NEEDS_ADDRESS, needsAddress: true });
+		await updatePatient(db, doctor.id, patient.id, patientInput({ address: '   ' }));
+		expect(await exportPrescription(db, doctor.id, patient.id, base)).toMatchObject({ needsAddress: true });
+		expect(await db.$count(issuedPrescriptions)).toBe(0);
+
+		await updatePatient(db, doctor.id, patient.id, patientInput({ address: ADDRESS }));
+		expect(await exported(db, doctor.id, patient.id, base)).toMatchObject({ reused: false });
+	});
+
+	it('prints the patient’s address always, and the doctor’s CRM, office and phone only without a template', async () => {
+		const doctor = await createDoctor(db, { name: 'Dra. Sem Modelo' });
+		await updateProfile(db, doctor.id, doctor.id, { crmNumber: '123456', crmUf: 'RJ', officeAddress: 'Rua do Consultório, 10', phone: '2134567890' });
+		const patient = await createPatient(db, doctor.id, withAddress({ name: 'Paciente Fictício', cpf: '52998224725' }));
+		await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Losartana 50 mg' }));
+		const base = { encounterId: null, includeOtherDoctors: false, today: TODAY };
+
+		const first = await exported(db, doctor.id, patient.id, base);
+		const [row] = await db.select().from(issuedPrescriptions).where(eq(issuedPrescriptions.id, first.id));
+		expect(row.content).toMatchObject({
+			doctorName: 'Dra. Sem Modelo',
+			doctorDetails: ['CRM-RJ 123456', 'Rua do Consultório, 10', 'Tel. (21) 3456-7890'],
+			patientName: 'Paciente Fictício',
+			patientAddress: ADDRESS,
+			patientCpf: '529.982.247-25'
+		});
+
+		// A change in the doctor's data makes a new PDF; the stored one stays as it was
+		await updateProfile(db, doctor.id, doctor.id, { crmNumber: '123456', crmUf: 'RJ', officeAddress: 'Avenida Nova, 20', phone: null });
+		const moved = await exported(db, doctor.id, patient.id, base);
+		expect(moved.reused).toBe(false);
+		const [kept] = await db.select().from(issuedPrescriptions).where(eq(issuedPrescriptions.id, first.id));
+		expect((kept.content as { doctorDetails: string[] }).doctorDetails).toContain('Rua do Consultório, 10');
+
+		// So does a change in the patient's address
+		await updatePatient(db, doctor.id, patient.id, withAddress({ name: 'Paciente Fictício', cpf: '52998224725', address: 'Rua Mudada, 5' }));
+		expect((await exported(db, doctor.id, patient.id, base)).reused).toBe(false);
+
+		// With a template, the receituário has the doctor's data; the patient's address is still printed
+		await saveTemplate(db, doctor.id, template());
+		const templated = await exported(db, doctor.id, patient.id, base);
+		const [withTemplate] = await db.select().from(issuedPrescriptions).where(eq(issuedPrescriptions.id, templated.id));
+		expect(withTemplate.content).not.toHaveProperty('doctorDetails');
+		expect(withTemplate.content).toMatchObject({ patientAddress: 'Rua Mudada, 5' });
+	});
+});
+
 describe('isolation between doctors', () => {
 	it('never shows or uses another doctor’s template, patient, encounter or PDF', async () => {
 		const a = await setup();
 		const b = await createDoctor(db);
 		await saveTemplate(db, b.id, template());
-		const bPatient = await createPatient(db, b.id, patientInput({ name: 'Outro Paciente' }));
+		const bPatient = await createPatient(db, b.id, withAddress({ name: 'Outro Paciente' }));
 		const issued = await exported(db, a.doctor.id, a.patient.id, { encounterId: a.encounter.id, includeOtherDoctors: false, today: TODAY });
 		const aTemplate = await currentTemplate(db, a.doctor.id);
 
@@ -253,7 +310,7 @@ describe('records that never change', () => {
 		const admin = await createAdmin(db);
 		const testDoctor = await createTestDoctor(db, admin.id, 'Médico de teste');
 		await saveTemplate(db, testDoctor.id, template());
-		const patient = await createPatient(db, testDoctor.id, patientInput());
+		const patient = await createPatient(db, testDoctor.id, withAddress());
 		await createEncounter(db, testDoctor.id, patient.id, { occurredOn: '2026-12-01', note: 'x' }, prescribe({ name: 'Dipirona 500 mg' }));
 		await exported(db, testDoctor.id, patient.id, { encounterId: null, includeOtherDoctors: false, today: TODAY });
 

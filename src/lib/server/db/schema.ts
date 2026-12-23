@@ -60,6 +60,15 @@ export const users = pgTable(
 		 */
 		passwordHash: text('password_hash'),
 		passwordSetAt: timestamp('password_set_at', { withTimezone: true }),
+		/**
+		 * Professional data printed on prescriptions (Lei 5.991/1973, art. 35). Doctors fill them in on
+		 * "Meus dados" before using anything else (Alex, 2026-12-23); admins have none. CRM number
+		 * as digits, the CRM's state, the office address, and an optional phone (digits).
+		 */
+		crmNumber: text('crm_number'),
+		crmUf: text('crm_uf'),
+		officeAddress: text('office_address'),
+		phone: text('phone'),
 		...timestamps
 	},
 	(t) => [
@@ -69,7 +78,19 @@ export const users = pgTable(
 		check('users_email_check', sql`(${t.email} is null) = (${t.testExpiresAt} is not null)`),
 		check('users_test_doctor_check', sql`${t.testExpiresAt} is null or ${t.role} = 'doctor'`),
 		// Test doctors never sign in, so they never have a password
-		check('users_test_doctor_password_check', sql`${t.testExpiresAt} is null or ${t.passwordHash} is null`)
+		check('users_test_doctor_password_check', sql`${t.testExpiresAt} is null or ${t.passwordHash} is null`),
+		check('users_crm_number_check', sql`${t.crmNumber} is null or ${t.crmNumber} ~ '^[0-9]{1,10}$'`),
+		check(
+			'users_crm_uf_check',
+			sql`${t.crmUf} is null or ${t.crmUf} in ('AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO')`
+		),
+		check('users_office_address_check', sql`${t.officeAddress} is null or length(btrim(${t.officeAddress})) between 1 and 500`),
+		check('users_phone_check', sql`${t.phone} is null or ${t.phone} ~ '^[0-9]{8,15}$'`),
+		// Only doctors have professional data
+		check(
+			'users_professional_data_check',
+			sql`${t.role} = 'doctor' or (${t.crmNumber} is null and ${t.crmUf} is null and ${t.officeAddress} is null and ${t.phone} is null)`
+		)
 	]
 );
 
@@ -350,7 +371,7 @@ export const auditEvents = pgTable(
 		entity: text('entity', { enum: ['patient', 'encounter', 'prescription_item', 'user'] }).notNull(),
 		entityId: uuid('entity_id').notNull(),
 		action: text('action', {
-			enum: ['create', 'update', 'delete', 'restore', 'activate', 'deactivate', 'password_link', 'password_set']
+			enum: ['create', 'update', 'delete', 'restore', 'activate', 'deactivate', 'password_link', 'password_set', 'profile_update']
 		}).notNull(),
 		before: jsonb('before'),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()

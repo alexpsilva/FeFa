@@ -2,7 +2,7 @@
 // directly in the database, as in production.
 import postgres from 'postgres';
 import { resetDatabase, testDatabaseUrl } from '../integration/global-setup';
-import { ADMIN, DOCTOR_A, DOCTOR_B } from './fixtures';
+import { ADMIN, DOCTOR_A, DOCTOR_B, PROFILE } from './fixtures';
 
 export default async function setup() {
 	const url = testDatabaseUrl();
@@ -10,7 +10,9 @@ export default async function setup() {
 	const sql = postgres(url, { max: 1, onnotice: () => {} });
 	try {
 		for (const d of [DOCTOR_A, DOCTOR_B]) {
-			await sql`insert into users (name, email) values (${d.name}, ${d.email})`;
+			await sql`
+				insert into users (name, email, crm_number, crm_uf, office_address)
+				values (${d.name}, ${d.email}, ${PROFILE.crmNumber}, ${PROFILE.crmUf}, ${PROFILE.officeAddress})`;
 		}
 		await sql`insert into users (name, email, role) values (${ADMIN.name}, ${ADMIN.email}, 'admin')`;
 	} finally {

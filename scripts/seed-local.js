@@ -51,8 +51,8 @@ async function account(tx, name, email, role) {
 }
 
 const PATIENTS = [
-	{ name: 'Ana Beatriz Fictícia', birth: '1985-03-12', phone: '(21) 99999-0001', notes: ['Consulta de rotina. Pressão 12x8.', 'Retorno com exames normais.'] },
-	{ name: 'Carlos Eduardo Exemplo', birth: '1962-11-30', phone: '(21) 99999-0002', notes: ['Queixa de dor lombar há duas semanas.'] },
+	{ name: 'Ana Beatriz Fictícia', birth: '1985-03-12', phone: '(21) 99999-0001', address: 'Rua Fictícia, 100, Centro, Rio de Janeiro - RJ', notes: ['Consulta de rotina. Pressão 12x8.', 'Retorno com exames normais.'] },
+	{ name: 'Carlos Eduardo Exemplo', birth: '1962-11-30', phone: '(21) 99999-0002', address: 'Avenida Exemplo, 2000, apto 301, Tijuca, Rio de Janeiro - RJ', notes: ['Queixa de dor lombar há duas semanas.'] },
 	{ name: 'Joana de Teste', birth: '2001-07-04', phone: '(21) 99999-0003', notes: [] }
 ];
 
@@ -60,14 +60,18 @@ try {
 	await sql.begin(async (tx) => {
 		await account(tx, 'Admin Local', 'admin.local@fefa.test', 'admin');
 		const doctor = await account(tx, 'Dra. Local', 'medica.local@fefa.test', 'doctor');
+		// Dra. Local has her professional data; Dr. Isolamento gets "Meus dados" on first access
+		await tx`
+			update users set crm_number = '123456', crm_uf = 'RJ', office_address = 'Rua do Consultório Fictício, 10, sala 201, Botafogo, Rio de Janeiro - RJ'
+			where id = ${doctor} and crm_number is null`;
 		await account(tx, 'Dr. Isolamento', 'medico.local@fefa.test', 'doctor');
 
 		const [{ count }] = await tx`select count(*)::int as count from patients where doctor_id = ${doctor}`;
 		if (count > 0) return;
 		for (const [i, p] of PATIENTS.entries()) {
 			const [patient] = await tx`
-				insert into patients (doctor_id, name, name_search, birth_date, phones, created_by, updated_by)
-				values (${doctor}, ${p.name}, ${normalizeName(p.name)}, ${p.birth}, ${[p.phone]}, ${doctor}, ${doctor})
+				insert into patients (doctor_id, name, name_search, birth_date, phones, address, created_by, updated_by)
+				values (${doctor}, ${p.name}, ${normalizeName(p.name)}, ${p.birth}, ${[p.phone]}, ${p.address ?? null}, ${doctor}, ${doctor})
 				returning id`;
 			for (const [j, note] of p.notes.entries()) {
 				await tx`
@@ -78,8 +82,8 @@ try {
 	});
 	console.log('Local accounts ready (password: the value of FEFA_SEED_PASSWORD, or "fefa-local-somente-teste"):');
 	console.log('  admin.local@fefa.test   admin');
-	console.log('  medica.local@fefa.test  doctor, with fictional patients');
-	console.log('  medico.local@fefa.test  doctor, empty');
+	console.log('  medica.local@fefa.test  doctor, with professional data and fictional patients (one without address)');
+	console.log('  medico.local@fefa.test  doctor, empty: fills in "Meus dados" on first access');
 } finally {
 	await sql.end();
 }

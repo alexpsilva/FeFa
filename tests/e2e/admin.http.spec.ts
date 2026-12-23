@@ -1,7 +1,7 @@
 // Admin area, "Ver como" and deactivation, through plain HTTP against the production build.
 // Every permission is decided on the server, so these requests try what a browser (or an
 // attacker with a modified browser) could send directly.
-import { ADMIN, DOCTOR_A, DOCTOR_B, E2E_CRON_SECRET, uniqueEmail, uniqueName } from './fixtures';
+import { ADMIN, DOCTOR_A, DOCTOR_B, E2E_CRON_SECRET, PROFILE, uniqueEmail, uniqueName } from './fixtures';
 import { db, expect, sessionCookiesForId, test, userId } from './session';
 
 const patientCount = async (doctorEmail: string) => {
@@ -80,8 +80,35 @@ test('an admin adds, edits, deactivates and reactivates a doctor, with the histo
 	expect(html).toContain('Cadastro salvo.');
 	expect(html).toContain(`e-mail de ${email} para ${newEmail}`);
 
-	// The new doctor signs in and works; then the admin deactivates the account
+	// The new doctor signs in: only "Meus dados" until the professional data is filled in
 	const doctor = await signIn(newEmail);
+	expect(await (await admin.get(userPath)).text()).toContain('Ainda não preenchidos.');
+	expect((await doctor.get('/pacientes')).url()).toMatch(/\/meus-dados$/);
+	const blocked = await doctor.post('/pacientes/novo', { form: { name: uniqueName(), phones: '' }, maxRedirects: 0 });
+	expect(blocked.status()).toBe(303);
+	expect(blocked.headers().location).toBe('/meus-dados');
+	expect(await patientCount(newEmail)).toBe(0);
+	response = await doctor.post('/meus-dados', { form: { crmNumber: 'abc', crmUf: 'XX', officeAddress: ' ', phone: '12' } });
+	expect(response.status()).toBe(400);
+	html = await response.text();
+	for (const message of ['Use só os números do CRM.', 'Escolha o estado do CRM.', 'Informe o endereço do consultório.', 'Telefone inválido']) {
+		expect(html).toContain(message);
+	}
+	// The admin cannot fill it in for a real doctor
+	expect((await admin.post('/meus-dados', { form: PROFILE, maxRedirects: 0 })).status()).toBe(404);
+	response = await doctor.post('/meus-dados', { form: { ...PROFILE, crmNumber: '123.456', phone: '(21) 3456-7890' } });
+	expect(response.url()).toMatch(/\/pacientes$/);
+	expect(await db()`select crm_number, crm_uf, phone from users where email = ${newEmail}`).toEqual([
+		{ crm_number: '123456', crm_uf: 'RJ', phone: '2134567890' }
+	]);
+	html = await (await admin.get(userPath)).text();
+	expect(html).toContain('CRM-RJ 123456');
+	expect(html).toContain('Dados profissionais preenchidos');
+	// Later changes are listed field by field
+	await doctor.post('/meus-dados', { form: { ...PROFILE, crmUf: 'SP' } });
+	expect(await (await admin.get(userPath)).text()).toContain('estado do CRM de RJ para SP');
+
+	// The doctor works; then the admin deactivates the account
 	expect((await doctor.get('/pacientes')).url()).toMatch(/\/pacientes$/);
 	html = await (await admin.post(`${userPath}?/deactivate`, { form: {} })).text();
 	expect(html).toContain('Acesso desativado.');
@@ -211,7 +238,7 @@ test('outside "Ver como" every page says it must not be shown in a frame', async
 
 test('a deactivated account loses everything at once, including medication suggestions', async ({ signIn }) => {
 	const email = uniqueEmail('desativada');
-	await db()`insert into users (name, email) values ('Dra. Desativada', ${email})`;
+	await db()`insert into users (name, email, crm_number, crm_uf, office_address) values ('Dra. Desativada', ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ')`;
 	const doctor = await signIn(email);
 	const suggest = () => doctor.get('/medicamentos?busca=losart', { headers: { accept: 'application/json' } });
 	expect((await (await suggest()).json()).items.length).toBeGreaterThan(0);
@@ -235,6 +262,10 @@ async function enterTestDoctor(admin: import('@playwright/test').APIRequestConte
 	expect(html).toContain(`Entrar como ${name}`);
 	response = await admin.post(`/usuarios/${id}?/viewAs`, { form: {} });
 	expect(response.url()).toMatch(new RegExp(`/usuarios/${id}/ver-como$`));
+	// Like any doctor, a test doctor gets only "Meus dados" until the professional data is filled in
+	expect((await admin.get('/pacientes')).url()).toMatch(/\/meus-dados$/);
+	response = await admin.post('/meus-dados', { form: PROFILE });
+	expect(response.url()).toMatch(/\/pacientes$/);
 	return id;
 }
 
@@ -268,8 +299,12 @@ test('"Entrar como" on a test doctor: every doctor flow works, everything is rec
 	const [realPatient] = await db()`select id from patients where doctor_id = ${await userId(DOCTOR_A.email)} limit 1`;
 	if (realPatient) expect((await admin.get(`/pacientes/${realPatient.id}`)).status()).toBe(404);
 
-	// Writes are not listed anywhere (the access record was removed on 2026-12-22)
-	expect(await (await admin.get(`/usuarios/${id}`)).text()).not.toContain('Gravação ·');
+	// Writes are not listed anywhere (the access record was removed on 2026-12-22); the
+	// professional data the admin filled in is in the account's history, by the admin
+	html = await (await admin.get(`/usuarios/${id}`)).text();
+	expect(html).not.toContain('Gravação ·');
+	expect(html).toContain('Dados profissionais preenchidos');
+	expect(html).toContain('CRM-RJ 123456');
 
 	// Excluir agora: the test doctor and all of its data are gone from the database
 	html = await (await admin.post(`/usuarios/${id}?/deleteTest`, { form: {} })).text();

@@ -12,6 +12,11 @@ export type SessionUser = {
 	role: UserRole;
 	/** Set only for test doctors. */
 	testExpiresAt: Date | null;
+	/**
+	 * For a doctor: CRM number, CRM state and office address are filled in. Until then the doctor
+	 * gets only "Meus dados" (hooks.server.ts). Always false for admins, who have none.
+	 */
+	profileComplete: boolean;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,7 +26,8 @@ const userColumns = {
 	name: users.name,
 	email: users.email,
 	role: users.role,
-	testExpiresAt: users.testExpiresAt
+	testExpiresAt: users.testExpiresAt,
+	profileComplete: sql<boolean>`(${users.crmNumber} is not null and ${users.crmUf} is not null and ${users.officeAddress} is not null)`
 };
 
 /** A real account, or a test doctor that has not expired yet. */
