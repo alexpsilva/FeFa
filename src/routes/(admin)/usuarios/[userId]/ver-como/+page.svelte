@@ -4,7 +4,9 @@
 
 	let { data } = $props();
 	const user = $derived(data.user);
-	const isTest = $derived(user.testExpiresAt !== null);
+	const inSetup = $derived(user.startedAt === null);
+	// A test doctor in setup is only looked at, like a real doctor
+	const isTest = $derived(user.testExpiresAt !== null && !inSetup);
 	const mode = $derived(isTest ? 'Entrar como' : 'Ver como');
 </script>
 
@@ -21,8 +23,8 @@
 			<a href={`/usuarios/${user.id}`} class="text-sm font-medium text-brand-700 hover:underline">← Voltar ao cadastro</a>
 			<div>
 				<h1 class="text-xl font-semibold">{user.name}</h1>
-				{#if isTest}
-					<p class="text-sm text-slate-600">Médico de teste · apagado em {formatDateTime(user.testExpiresAt!)}</p>
+				{#if user.testExpiresAt}
+					<p class="text-sm text-slate-600">Médico de teste · apagado em {formatDateTime(user.testExpiresAt)}</p>
 				{:else}
 					<p class="text-sm text-slate-600">{user.email}</p>
 					<p class="text-sm text-slate-600">{ROLE_LABEL[user.role]} · {user.active ? 'Ativo' : 'Desativado'}</p>
@@ -32,6 +34,11 @@
 				<p class="rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">
 					À direita está o FeFa como este médico de teste, com permissão completa: as gravações valem, e tudo é apagado
 					quando ele expirar.
+				</p>
+			{:else if inSetup}
+				<p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+					Consultório em configuração: à direita estão os dados de {user.name}, como ficarão depois de iniciar, somente para leitura.
+					Nada pode ser gravado.
 				</p>
 			{:else}
 				<p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

@@ -7,7 +7,8 @@ import { setViewAs } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { parseUserForm, userFormValues } from '#lib/server/forms.ts';
 import { isUuid } from '#lib/server/records.ts';
-import { deleteTestDoctor, getUser, setDoctorActive, updateDoctor, userHistory } from '#lib/server/users.ts';
+import { listImports } from '#lib/server/dataImport.ts';
+import { deleteTestDoctor, getUser, setDoctorActive, startPractice, updateDoctor, userHistory } from '#lib/server/users.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 type Change = { at: Date; actorName: string; text: string };
@@ -54,6 +55,11 @@ function describeHistory(
 		else if (e.action === 'deactivate') text = 'Acesso desativado';
 		else if (e.action === 'password_link') text = 'Link para definir senha gerado';
 		else if (e.action === 'password_set') text = 'Senha definida pelo link';
+		else if (e.action === 'start') text = 'Consultório iniciado';
+		else if (e.action === 'import') {
+			const b = (e.before ?? {}) as { fileName?: string; patients?: number; encounters?: number; prescriptionItems?: number };
+			text = `Dados importados de ${b.fileName ?? 'arquivo'}: ${b.patients ?? 0} pacientes, ${b.encounters ?? 0} consultas e alterações, ${b.prescriptionItems ?? 0} medicações`;
+		}
 		else if (e.action === 'update' && e.before) {
 			const before = e.before as { name: string; email: string };
 			const parts = [];
@@ -76,9 +82,10 @@ async function loadUser(id: string) {
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const user = await loadUser(params.userId);
 	const db = getDb();
-	const history = await userHistory(db, user.id);
+	const [history, imports] = await Promise.all([userHistory(db, user.id), user.role === 'doctor' ? listImports(db, user.id) : []]);
 	return {
 		user,
+		imports,
 		history: describeHistory(user, history),
 		canGetPasswordLink: mayGetPasswordLink(locals.user!.id, user),
 		isSelf: user.id === locals.user!.id,
@@ -126,6 +133,21 @@ export const actions: Actions = {
 			return fail(403, { accessError: 'Só é possível gerar link de senha para um médico ativo ou para a sua própria conta.' });
 		}
 		return { passwordLink: `${url.origin}/definir-senha/${link.token}`, passwordLinkExpiresAt: link.expiresAt };
+	},
+
+	/** "Iniciar consultório": the doctor may sign in from now on, and no import is possible any more. For good. */
+	start: async ({ params, locals, cookies }) => {
+		const user = await loadUser(params.userId);
+		if (!(await startPractice(getDb(), locals.user!.id, user.id))) {
+			return fail(403, { accessError: 'Só é possível iniciar o consultório de um médico em configuração.' });
+		}
+		setFlash(
+			cookies,
+			user.testExpiresAt === null
+				? `Consultório iniciado. ${user.name} já pode entrar no FeFa, e não é mais possível importar dados.`
+				: 'Consultório iniciado. Já dá para usar “Entrar como”, e não é mais possível importar dados.'
+		);
+		redirect(303, `/usuarios/${user.id}`);
 	},
 
 	viewAs: async ({ params, cookies }) => {

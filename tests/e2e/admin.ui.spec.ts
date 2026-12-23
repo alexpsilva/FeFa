@@ -108,6 +108,10 @@ test('"Entrar como" on a test doctor works like the doctor’s own FeFa, then "E
 	await page.getByRole('button', { name: 'Criar médico de teste' }).click();
 	await expect(page.getByRole('heading', { name })).toBeVisible();
 	await expectNoSidewaysScroll(page);
+	// A new test doctor is in setup: start its practice to use "Entrar como"
+	await page.locator('summary', { hasText: 'Iniciar consultório' }).click();
+	await page.getByRole('button', { name: 'Confirmar: iniciar o consultório' }).click();
+	await expect(page.getByRole('status')).toContainText('Consultório iniciado.');
 
 	await page.getByRole('button', { name: `Entrar como ${name}` }).click();
 	const frame = page.frameLocator('iframe');
@@ -134,4 +138,34 @@ test('"Entrar como" on a test doctor works like the doctor’s own FeFa, then "E
 	await expect(page.getByRole('status')).toContainText('excluído, com todos os dados');
 	await expect(page.getByTestId('user-list')).toBeVisible();
 	await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
+});
+
+test('an admin checks an import file, imports it into a new doctor and starts the practice', async ({ page }) => {
+	await signIn(page, ADMIN.email);
+	await page.goto('/usuarios/novo');
+	const name = uniqueName('Dra. Importada');
+	await page.getByLabel('Nome').fill(name);
+	await page.getByLabel('E-mail', { exact: true }).fill(uniqueEmail('importada'));
+	await page.getByRole('button', { name: 'Cadastrar usuário' }).click();
+	await expect(page.getByTestId('setup-status')).toHaveText('Em configuração');
+
+	await page.getByRole('link', { name: 'Importar dados' }).click();
+	await expect(page.getByRole('heading', { name: 'Importar dados de consultório' })).toBeVisible();
+	await expectNoSidewaysScroll(page);
+	const patient = uniqueName('Paciente Importada');
+	await page.getByLabel(/Arquivo/).setInputFiles([
+		{ name: 'pacientes.csv', mimeType: 'text/csv', buffer: Buffer.from(`codigo;nome\n1;${patient}\n`) },
+		{ name: 'consultas.csv', mimeType: 'text/csv', buffer: Buffer.from('codigo_paciente;data;texto\n1;10/02/2024;Consulta antiga\n') }
+	]);
+	await page.getByRole('button', { name: 'Conferir' }).click();
+	await expect(page.getByTestId('import-preview')).toContainText('pacientes');
+	await expectNoSidewaysScroll(page);
+	// The files stay chosen, so "Importar" sends the ones that were checked
+	await page.getByTestId('import-commit').click();
+	await expect(page.getByRole('status')).toContainText('Importação concluída: 1 paciente,');
+
+	await page.locator('summary', { hasText: 'Iniciar consultório' }).click();
+	await page.getByRole('button', { name: 'Confirmar: iniciar o consultório' }).click();
+	await expect(page.getByRole('status')).toContainText('Consultório iniciado.');
+	await expect(page.getByTestId('setup-status')).toHaveCount(0);
 });

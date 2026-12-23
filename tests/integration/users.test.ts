@@ -112,7 +112,7 @@ describe('accounts an admin manages', () => {
 		await createDoctor(db, { name: 'Dra. Lista' });
 		const list = await listUsers(db);
 		expect(list.map((u) => u.role)).toEqual(['admin', 'doctor']);
-		expect(Object.keys(list[0]).sort()).toEqual(['active', 'email', 'id', 'name', 'role', 'testExpiresAt']);
+		expect(Object.keys(list[0]).sort()).toEqual(['active', 'email', 'id', 'name', 'role', 'startedAt', 'testExpiresAt']);
 	});
 });
 
@@ -127,8 +127,8 @@ describe('account checks used on every request', () => {
 		expect(await findActiveUser(db, inactive.id)).toBeNull();
 		expect(await findActiveUser(db, 'not-a-uuid')).toBeNull();
 
-		expect(await findActiveUserByEmail(db, ' ATIVA@exemplo.com')).toEqual({ id: doctor.id });
-		expect(await findActiveUserByEmail(db, 'chefe@exemplo.com')).toEqual({ id: admin.id });
+		expect(await findActiveUserByEmail(db, ' ATIVA@exemplo.com')).toEqual({ id: doctor.id, started: true });
+		expect(await findActiveUserByEmail(db, 'chefe@exemplo.com')).toEqual({ id: admin.id, started: true });
 		expect(await findActiveUserByEmail(db, 'inativa@exemplo.com')).toBeNull();
 		expect(await findActiveUserByEmail(db, 'ninguem@exemplo.com')).toBeNull();
 	});

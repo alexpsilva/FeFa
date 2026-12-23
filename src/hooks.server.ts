@@ -9,6 +9,9 @@
 //      in these modes is recorded.
 //   4. A doctor without CRM, CRM state and office address gets only "Meus dados" until they are
 //      filled in: every other clinical page and form is refused here (Alex, 2026-12-23).
+//   5. A doctor in setup (before "Iniciar consultório") cannot sign in at all, and a test doctor
+//      in setup cannot be used with "Entrar como"; the admin may still look at what was
+//      imported with "Ver como" (Alex, 2026-12-23).
 // Record queries then filter by locals.doctorId (see src/lib/server/records.ts).
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
@@ -129,14 +132,17 @@ async function authorize(event: RequestEvent): Promise<void> {
 		clearViewAs(cookies);
 		error(410, GONE);
 	}
-	// Only a test doctor may be changed ("Entrar como"); a real doctor is read-only
-	const canWrite = doctor.testExpiresAt !== null;
+	// Only a started test doctor may be changed ("Entrar como"); a real doctor, and any doctor
+	// still in setup, is read-only
+	const canWrite = doctor.testExpiresAt !== null && doctor.started;
 	if (!canWrite && !isRead(event)) refuseWrite(event);
 
 	locals.doctorId = doctor.id;
 	locals.viewAs = { doctor, canWrite };
-	// "Ver como" shows exactly what the doctor sees: "Meus dados" until it is filled in
-	requireProfile(event, doctor);
+	// "Ver como" shows exactly what the doctor sees: "Meus dados" until it is filled in. A doctor in
+	// setup sees nothing yet (no sign-in), and the doctor fills in "Meus dados" after the start, so
+	// in setup the admin looks at the imported records directly.
+	if (doctor.started) requireProfile(event, doctor);
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

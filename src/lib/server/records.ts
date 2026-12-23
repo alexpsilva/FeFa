@@ -167,6 +167,20 @@ export async function findPossibleDuplicates(
 		.limit(10);
 }
 
+/**
+ * Other patients of the same doctor with the same CPF: shown on the patient's page as possible
+ * duplicates (an import brings every row in, even with a repeated CPF: Alex, 2026-12-23).
+ */
+export async function sameCpfPatients(db: Db, doctorId: string, patient: { id: string; cpf: string | null }) {
+	if (!patient.cpf) return [];
+	return db
+		.select({ id: patients.id, name: patients.name })
+		.from(patients)
+		.where(and(visiblePatient(doctorId), eq(patients.cpf, patient.cpf), sql`${patients.id} <> ${patient.id}`))
+		.orderBy(asc(patients.createdAt))
+		.limit(10);
+}
+
 function patientValues(input: PatientInput) {
 	return {
 		name: input.name.trim(),

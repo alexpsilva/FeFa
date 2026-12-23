@@ -10,6 +10,9 @@
 	const user = $derived(data.user);
 	const isDoctor = $derived(user.role === 'doctor');
 	const isTest = $derived(user.testExpiresAt !== null);
+	const inSetup = $derived(isDoctor && user.startedAt === null);
+	// "Entrar como" only once a test doctor's practice was started; until then, look only
+	const canEnter = $derived(isTest && !inSetup);
 	const formErrors = $derived(form && 'errors' in form && form.errors ? form.errors : {});
 	const passwordLink = $derived(form && 'passwordLink' in form ? form.passwordLink : null);
 	const passwordLinkExpiresAt = $derived(form && 'passwordLinkExpiresAt' in form ? form.passwordLinkExpiresAt : null);
@@ -29,17 +32,57 @@
 				{:else}
 					{ROLE_LABEL[user.role]} · <span data-testid="user-status">{user.active ? 'Ativo' : 'Desativado'}</span>
 				{/if}
+				{#if inSetup}· <span class="font-medium text-amber-800" data-testid="setup-status">Em configuração</span>{/if}
 			</p>
 		</div>
 		{#if isDoctor}
 			<form method="POST" action="?/viewAs">
-				<button class={isTest ? 'btn-primary' : 'btn-secondary'} type="submit">{isTest ? 'Entrar como' : 'Ver como'} {user.name}</button>
+				<button class={canEnter ? 'btn-primary' : 'btn-secondary'} type="submit">{canEnter ? 'Entrar como' : 'Ver como'} {user.name}</button>
 			</form>
 		{/if}
 	</div>
 
 	{#if form && 'accessError' in form}
 		<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.accessError}</p>
+	{/if}
+
+	{#if inSetup}
+		<section class="card space-y-3 border-amber-300 p-4 text-sm sm:p-6" aria-labelledby="setup-title" data-testid="setup-section">
+			<h2 id="setup-title" class="font-semibold">Configuração do consultório</h2>
+			<p class="text-slate-700">
+				{isTest
+					? 'Enquanto o consultório está em configuração, dá para importar dados e conferir com “Ver como”, mas não usar “Entrar como”.'
+					: `Enquanto o consultório está em configuração, dá para importar dados e conferir com “Ver como”. ${user.name} ainda não consegue entrar no FeFa.`}
+			</p>
+			<a class="btn-secondary inline-block" href={`/usuarios/${user.id}/importar`}>Importar dados</a>
+			{#if data.imports.length}
+				<p class="text-slate-600">
+					{data.imports.length === 1 ? '1 importação feita' : `${data.imports.length} importações feitas`}, com
+					{data.imports.reduce((s, b) => s + b.patients, 0)} pacientes no total.
+				</p>
+			{/if}
+			<div class="border-t border-slate-200 pt-3">
+				<h3 class="font-medium">Iniciar consultório</h3>
+				<p class="mt-1 text-slate-600">
+					{isTest ? 'Libera o “Entrar como”.' : `${user.name} passa a poder entrar no FeFa.`} Depois disso não é mais possível importar
+					dados, e não dá para voltar atrás.
+				</p>
+				<details class="group mt-3">
+					<summary class="btn-primary cursor-pointer list-none group-open:hidden [&::-webkit-details-marker]:hidden">Iniciar consultório</summary>
+					<form method="POST" action="?/start" class="mt-3 flex flex-col gap-3 sm:flex-row">
+						<button class="btn-primary" type="submit">Confirmar: iniciar o consultório</button>
+						<button class="btn-secondary" type="button" onclick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>
+							Cancelar
+						</button>
+					</form>
+				</details>
+			</div>
+		</section>
+	{:else if isDoctor && data.imports.length}
+		<p class="text-sm text-slate-600">
+			Consultório iniciado em {formatDateTime(user.startedAt!)}, com {data.imports.reduce((s, b) => s + b.patients, 0)} pacientes importados.
+			<a class="text-brand-700 underline" href={`/usuarios/${user.id}/importar`}>Ver importações</a>
+		</p>
 	{/if}
 
 	{#if isDoctor}
