@@ -28,6 +28,9 @@ const NOT_ALLOWED =
 
 const WRONG_PASSWORD = 'E-mail ou senha incorretos.';
 
+const IN_SETUP =
+	'Seu consultório ainda está sendo preparado no FeFa. Você poderá entrar assim que ele for iniciado.';
+
 // Two ways to sign in, the same in every environment (production included): Google, and email
 // with a password set through a link an admin generated (Alex, 2026-12-22). There is no other
 // sign-in path to forget about.
@@ -44,6 +47,7 @@ export const actions: Actions = {
 			});
 		}
 		if (result.kind === 'invalid') return fail(401, { email, error: WRONG_PASSWORD });
+		if (result.kind === 'setup') return fail(403, { email, error: IN_SETUP });
 		await startSession(cookies, result.userId);
 		redirect(303, safeNext(form.get('next')));
 	},
@@ -58,6 +62,7 @@ export const actions: Actions = {
 		if (!email) return fail(401, { error: 'Não foi possível confirmar a sua conta Google. Tente de novo.' });
 		const user = await findActiveUserByEmail(getDb(), email);
 		if (!user) return fail(403, { error: NOT_ALLOWED });
+		if (!user.started) return fail(403, { error: IN_SETUP });
 		await startSession(cookies, user.id);
 		redirect(303, safeNext(form.get('next')));
 	}

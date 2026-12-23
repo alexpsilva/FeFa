@@ -54,6 +54,19 @@
 				</div>
 			{/if}
 		</dl>
+		{#if data.sameCpf.length}
+			<div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="possible-duplicate">
+				<p class="font-medium">Possível duplicado: o mesmo CPF está em</p>
+				<ul class="mt-1">
+					{#each data.sameCpf as other (other.id)}
+						<li><a class="underline" href={`/pacientes/${other.id}`}>{other.name}</a></li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+		{#if p.imported}
+			<p class="mt-3 text-xs text-slate-500">Importado do sistema anterior do consultório.</p>
+		{/if}
 	</section>
 
 	<section class="card p-4 sm:p-6" aria-labelledby="prescription-title" data-testid="current-prescription">

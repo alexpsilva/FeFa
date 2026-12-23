@@ -11,6 +11,7 @@ import type { Db } from './db';
 import {
 	auditEvents,
 	encounters,
+	importBatches,
 	medications,
 	patients,
 	issuedPrescriptions,
@@ -48,7 +49,9 @@ const listColumns = {
 	email: users.email,
 	role: users.role,
 	active: users.active,
-	testExpiresAt: users.testExpiresAt
+	testExpiresAt: users.testExpiresAt,
+	/** Null while a doctor is in setup (before "Iniciar consultório"). */
+	startedAt: users.startedAt
 };
 
 /**
@@ -79,13 +82,17 @@ export async function getUser(db: Db, id: string) {
 /** A real doctor account (never an admin, never a test doctor). */
 const realDoctor = (id: string) => and(eq(users.id, id), eq(users.role, 'doctor'), isNull(users.testExpiresAt));
 
-/** Adds a doctor account. The profile is always doctor: admins are added only in the database. */
+/**
+ * Adds a doctor account. The profile is always doctor: admins are added only in the database. A
+ * new doctor starts in setup: the admin may import earlier records, and the doctor signs in only
+ * after "Iniciar consultório" (Alex, 2026-12-23).
+ */
 export async function createDoctor(db: Db, adminId: string, input: UserInput): Promise<User | EmailTaken> {
 	try {
 		return await db.transaction(async (tx) => {
 			const [user] = await tx
 				.insert(users)
-				.values({ name: input.name.trim(), email: normalizeEmail(input.email), role: 'doctor' })
+				.values({ name: input.name.trim(), email: normalizeEmail(input.email), role: 'doctor', startedAt: null })
 				.returning();
 			await tx.insert(auditEvents).values({ actorId: adminId, entity: 'user', entityId: user.id, action: 'create' });
 			return user;
@@ -166,6 +173,26 @@ export async function setDoctorActive(db: Db, adminId: string, id: string, activ
 	});
 }
 
+/**
+ * "Iniciar consultório": ends the setup of a doctor, for good. From now on the doctor signs in
+ * (and a test doctor can be used with "Entrar como"), and no import is possible any more. Returns
+ * false when the account is not a doctor in setup. Waits for an import that is running (both lock
+ * the account row).
+ */
+export async function startPractice(db: Db, adminId: string, id: string): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const [doctor] = await tx
+			.select({ id: users.id })
+			.from(users)
+			.where(and(eq(users.id, id), eq(users.role, 'doctor'), isNull(users.startedAt), notExpired()))
+			.for('update');
+		if (!doctor) return false;
+		await tx.update(users).set({ startedAt: sql`now()`, updatedAt: new Date() }).where(eq(users.id, id));
+		await tx.insert(auditEvents).values({ actorId: adminId, entity: 'user', entityId: id, action: 'start' });
+		return true;
+	});
+}
+
 /** Account changes, newest first, with the name of who made each one. */
 export async function userHistory(db: Db, id: string) {
 	return db
@@ -184,7 +211,10 @@ export async function userHistory(db: Db, id: string) {
 // ---------------------------------------------------------------------------------------------
 // Test doctors
 
-/** Adds a test doctor: a name only, no email, gone after TEST_DOCTOR_DAYS days. */
+/**
+ * Adds a test doctor: a name only, no email, gone after TEST_DOCTOR_DAYS days. Like any new doctor
+ * it starts in setup, so an admin can try an import on it before "Iniciar consultório".
+ */
 export async function createTestDoctor(db: Db, adminId: string, name: string): Promise<User> {
 	return db.transaction(async (tx) => {
 		const [user] = await tx
@@ -192,6 +222,7 @@ export async function createTestDoctor(db: Db, adminId: string, name: string): P
 			.values({
 				name: name.trim(),
 				role: 'doctor',
+				startedAt: null,
 				testExpiresAt: sql`now() + make_interval(days => ${TEST_DOCTOR_DAYS})`
 			})
 			.returning();
@@ -211,6 +242,7 @@ async function purge(tx: Tx, ids: string[]): Promise<number> {
 	await tx.delete(prescriptionItems).where(inArray(prescriptionItems.doctorId, ids));
 	await tx.delete(encounters).where(inArray(encounters.doctorId, ids));
 	await tx.delete(patients).where(inArray(patients.doctorId, ids));
+	await tx.delete(importBatches).where(inArray(importBatches.doctorId, ids));
 	await tx.delete(medications).where(inArray(medications.doctorId, ids));
 	await tx
 		.delete(auditEvents)

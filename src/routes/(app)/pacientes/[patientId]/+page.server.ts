@@ -2,7 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
 import { loadTimeline } from '#lib/server/prescriptions.ts';
 import { currentTemplate, exportPrescription, issuedForPatient } from '#lib/server/prescriptionExport.ts';
-import { getPatient, listEncounters } from '#lib/server/records.ts';
+import { getPatient, listEncounters, sameCpfPatients } from '#lib/server/records.ts';
 import { changesAt, currentPrescription, prescriptionAfter, type TimelineItem } from '#lib/prescription.ts';
 import { todayInBrazil } from '#lib/format.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -23,11 +23,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!patient) error(404, 'Paciente não encontrado.');
 	const order = url.searchParams.get('ordem') === 'antigas' ? 'asc' : 'desc';
 	const page = Math.max(1, Number(url.searchParams.get('pagina')) || 1);
-	const [encounters, timeline, issued, template] = await Promise.all([
+	const [encounters, timeline, issued, template, sameCpf] = await Promise.all([
 		listEncounters(db, doctorId, patient.id, { order, page }),
 		loadTimeline(db, doctorId, patient.id),
 		issuedForPatient(db, doctorId, patient.id),
-		currentTemplate(db, doctorId)
+		currentTemplate(db, doctorId),
+		sameCpfPatients(db, doctorId, patient)
 	]);
 	const encounterById = new Map(timeline.encounters.map((e) => [e.id, e]));
 	const today = todayInBrazil();
@@ -40,8 +41,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			cpf: patient.cpf,
 			phones: patient.phones,
 			address: patient.address,
-			note: patient.note
+			note: patient.note,
+			imported: patient.importBatchId !== null
 		},
+		sameCpf,
 		prescription: currentPrescription(timeline, today).map((i) => ({
 			...show(i),
 			since: startedOn.get(i.startedEncounterId) ?? null

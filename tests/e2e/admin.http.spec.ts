@@ -80,7 +80,15 @@ test('an admin adds, edits, deactivates and reactivates a doctor, with the histo
 	expect(html).toContain('Cadastro salvo.');
 	expect(html).toContain(`e-mail de ${email} para ${newEmail}`);
 
-	// The new doctor signs in: only "Meus dados" until the professional data is filled in
+	// A new doctor is in setup and cannot use FeFa yet, even with a session
+	expect(html).toContain('Em configuração');
+	const tooEarly = await signIn(newEmail);
+	expect((await tooEarly.get('/pacientes')).url()).toContain('/login');
+	html = await (await admin.post(`${userPath}?/start`, { form: {} })).text();
+	expect(html).toContain('Consultório iniciado.');
+	expect(html).not.toContain('Em configuração');
+
+	// Once started, the new doctor signs in: only "Meus dados" until the professional data is filled in
 	const doctor = await signIn(newEmail);
 	expect(await (await admin.get(userPath)).text()).toContain('Ainda não preenchidos.');
 	expect((await doctor.get('/pacientes')).url()).toMatch(/\/meus-dados$/);
@@ -257,8 +265,12 @@ async function enterTestDoctor(admin: import('@playwright/test').APIRequestConte
 	let response = await admin.post('/usuarios?/createTest', { form: { name } });
 	expect(response.url()).toMatch(/\/usuarios\/[0-9a-f-]{36}$/);
 	const id = new URL(response.url()).pathname.split('/').pop()!;
-	const html = await response.text();
+	let html = await response.text();
 	expect(html).toContain('Médico de teste criado.');
+	// Like any new doctor it starts in setup: only "Ver como" until the practice is started
+	expect(html).toContain(`Ver como ${name}`);
+	html = await (await admin.post(`/usuarios/${id}?/start`, { form: {} })).text();
+	expect(html).toContain('Consultório iniciado.');
 	expect(html).toContain(`Entrar como ${name}`);
 	response = await admin.post(`/usuarios/${id}?/viewAs`, { form: {} });
 	expect(response.url()).toMatch(new RegExp(`/usuarios/${id}/ver-como$`));

@@ -30,6 +30,7 @@ FeFa is intended for doctors practicing in Brazil. The first interface is in Bra
 
 8. A doctor can record, in each encounter, which medications the patient starts, changes or stops, see the patient's current prescription, and see the prescription after any encounter. Medications prescribed by other doctors are included and marked. Details in [decision 0003](decisions/0003-prescription.md).
 9. A doctor can export the prescription of any moment as a PDF, or print it, over an image of their own receituário with the areas where text may go marked by them. Every exported PDF is kept and listed in the patient's history. Details in [decision 0006](decisions/0006-prescription-export.md).
+10. While a new doctor is in setup, an admin can import the records of an existing practice (patients, consultations, medications) from an Excel or CSV file, then start the practice; the doctor signs in only after that, and nothing can be imported afterwards. Details in [decision 0012](decisions/0012-practice-setup-and-data-import.md).
 
 An **encounter** means a clinical contact recorded in the patient's history. It is not a booking or calendar event. The first release contains doctor-entered text records; apart from the prescription template image, it does not need file uploads or a patient-facing portal. Patient name is the only required identity field; CPF, date of birth, address, and note are optional.
 

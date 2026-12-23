@@ -69,6 +69,13 @@ export const users = pgTable(
 		crmUf: text('crm_uf'),
 		officeAddress: text('office_address'),
 		phone: text('phone'),
+		/**
+		 * When the admin pressed "Iniciar consultório" (Alex, 2026-12-23). A new doctor starts in
+		 * setup (null): only then may an admin import earlier records into it, and the doctor cannot
+		 * sign in yet. Starting is for good: the database refuses to set it back to null. Admins,
+		 * and every account that existed before setup, count as started.
+		 */
+		startedAt: timestamp('started_at', { withTimezone: true }).defaultNow(),
 		...timestamps
 	},
 	(t) => [
@@ -87,6 +94,7 @@ export const users = pgTable(
 		check('users_office_address_check', sql`${t.officeAddress} is null or length(btrim(${t.officeAddress})) between 1 and 500`),
 		check('users_phone_check', sql`${t.phone} is null or ${t.phone} ~ '^[0-9]{8,15}$'`),
 		// Only doctors have professional data
+		check('users_started_check', sql`${t.role} = 'doctor' or ${t.startedAt} is not null`),
 		check(
 			'users_professional_data_check',
 			sql`${t.role} = 'doctor' or (${t.crmNumber} is null and ${t.crmUf} is null and ${t.officeAddress} is null and ${t.phone} is null)`
@@ -161,6 +169,35 @@ export const refreshTokens = pgTable(
 	]
 );
 
+/**
+ * One spreadsheet an admin imported into a doctor in setup (Alex, 2026-12-23): earlier records
+ * of an existing practice. The file itself is never stored, only what identifies it and what it
+ * brought in. Imported patients, encounters and prescription items point back here. There is no
+ * undo: imported records are ordinary records of that doctor.
+ */
+export const importBatches = pgTable(
+	'import_batches',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		doctorId: uuid('doctor_id')
+			.notNull()
+			.references(() => users.id),
+		/** The admin who imported it. */
+		createdBy: uuid('created_by')
+			.notNull()
+			.references(() => users.id),
+		fileName: text('file_name').notNull(),
+		/** SHA-256 of the file, hex. */
+		fileSha256: text('file_sha256').notNull(),
+		fileBytes: integer('file_bytes').notNull(),
+		patients: integer('patients').notNull(),
+		encounters: integer('encounters').notNull(),
+		prescriptionItems: integer('prescription_items').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [unique('import_batches_doctor_id_id_key').on(t.doctorId, t.id), index('import_batches_doctor_idx').on(t.doctorId, t.createdAt)]
+);
+
 export const patients = pgTable(
 	'patients',
 	{
@@ -178,6 +215,10 @@ export const patients = pgTable(
 		phones: text('phones').array().notNull().default(sql`'{}'::text[]`),
 		address: text('address'),
 		note: text('note'),
+		/** The import that brought this patient in, if any. */
+		importBatchId: uuid('import_batch_id'),
+		/** The patient's code in the earlier system ("código" in the import file), unique per doctor. */
+		importCode: text('import_code'),
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
@@ -193,7 +234,13 @@ export const patients = pgTable(
 		index('patients_doctor_cpf_idx').on(t.doctorId, t.cpf),
 		index('patients_name_search_trgm_idx').using('gin', sql`${t.nameSearch} gin_trgm_ops`),
 		// Lets other tables require, in the database itself, that a row's doctor owns its patient.
-		unique('patients_doctor_id_id_key').on(t.doctorId, t.id)
+		unique('patients_doctor_id_id_key').on(t.doctorId, t.id),
+		uniqueIndex('patients_doctor_import_code_key').on(t.doctorId, t.importCode).where(sql`${t.importCode} is not null`),
+		foreignKey({
+			name: 'patients_import_batch_same_doctor_fk',
+			columns: [t.doctorId, t.importBatchId],
+			foreignColumns: [importBatches.doctorId, importBatches.id]
+		})
 	]
 );
 
@@ -217,6 +264,8 @@ export const encounters = pgTable(
 		 * only changes medications (no text). Both work the same for the prescription history.
 		 */
 		kind: text('kind').notNull().default('consultation'),
+		/** The import that brought this entry in, if any. */
+		importBatchId: uuid('import_batch_id'),
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
@@ -237,6 +286,11 @@ export const encounters = pgTable(
 			name: 'encounters_patient_same_doctor_fk',
 			columns: [t.doctorId, t.patientId],
 			foreignColumns: [patients.doctorId, patients.id]
+		}),
+		foreignKey({
+			name: 'encounters_import_batch_same_doctor_fk',
+			columns: [t.doctorId, t.importBatchId],
+			foreignColumns: [importBatches.doctorId, importBatches.id]
 		})
 	]
 );
@@ -323,6 +377,8 @@ export const prescriptionItems = pgTable(
 			.references(() => encounters.id),
 		stoppedEncounterId: uuid('stopped_encounter_id').references(() => encounters.id),
 		replacesId: uuid('replaces_id').references((): AnyPgColumn => prescriptionItems.id),
+		/** The import that brought this item in, if any. */
+		importBatchId: uuid('import_batch_id'),
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
@@ -352,6 +408,11 @@ export const prescriptionItems = pgTable(
 			name: 'prescription_items_stopped_same_doctor_fk',
 			columns: [t.doctorId, t.stoppedEncounterId],
 			foreignColumns: [encounters.doctorId, encounters.id]
+		}),
+		foreignKey({
+			name: 'prescription_items_import_batch_same_doctor_fk',
+			columns: [t.doctorId, t.importBatchId],
+			foreignColumns: [importBatches.doctorId, importBatches.id]
 		})
 	]
 );
@@ -371,7 +432,21 @@ export const auditEvents = pgTable(
 		entity: text('entity', { enum: ['patient', 'encounter', 'prescription_item', 'user'] }).notNull(),
 		entityId: uuid('entity_id').notNull(),
 		action: text('action', {
-			enum: ['create', 'update', 'delete', 'restore', 'activate', 'deactivate', 'password_link', 'password_set', 'profile_update']
+			enum: [
+				'create',
+				'update',
+				'delete',
+				'restore',
+				'activate',
+				'deactivate',
+				'password_link',
+				'password_set',
+				'profile_update',
+				// A record brought in by an import, or (entity 'user') an import into that doctor
+				'import',
+				// "Iniciar consultório" (entity 'user')
+				'start'
+			]
 		}).notNull(),
 		before: jsonb('before'),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
@@ -483,3 +558,4 @@ export type Medication = typeof medications.$inferSelect;
 export type PrescriptionItem = typeof prescriptionItems.$inferSelect;
 export type PrescriptionTemplate = typeof prescriptionTemplates.$inferSelect;
 export type IssuedPrescription = typeof issuedPrescriptions.$inferSelect;
+export type ImportBatch = typeof importBatches.$inferSelect;

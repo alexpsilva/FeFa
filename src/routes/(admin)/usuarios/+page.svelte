@@ -27,6 +27,9 @@
 						<span class={['rounded-full px-2 py-0.5', user.role === 'admin' ? 'bg-brand-50 text-brand-800' : 'bg-slate-100 text-slate-700']}>
 							{ROLE_LABEL[user.role]}
 						</span>
+						{#if user.role === 'doctor' && user.startedAt === null}
+							<span class="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">Em configuração</span>
+						{/if}
 						<span class={['rounded-full px-2 py-0.5', user.active ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800']}>
 							{user.active ? 'Ativo' : 'Desativado'}
 						</span>
@@ -52,6 +55,7 @@
 							<span class="truncate font-medium">{doctor.name}</span>
 							<span class="shrink-0 text-sm text-slate-600">
 								<span class="mr-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">Teste</span>
+								{#if doctor.startedAt === null}<span class="mr-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">Em configuração</span>{/if}
 								apagado em {formatDateTime(doctor.testExpiresAt!)}
 							</span>
 						</a>
