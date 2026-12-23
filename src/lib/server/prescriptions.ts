@@ -176,7 +176,7 @@ async function resolveMedication(tx: Tx, doctorId: string, name: string, pickedI
  */
 export async function loadTimeline(db: Tx, doctorId: string, patientId: string): Promise<Timeline> {
 	const encounterRows = await db
-		.select({ id: encounters.id, occurredOn: encounters.occurredOn, createdAt: encounters.createdAt })
+		.select({ id: encounters.id, occurredOn: encounters.occurredOn, createdAt: encounters.createdAt, kind: encounters.kind })
 		.from(encounters)
 		.innerJoin(patients, eq(patients.id, encounters.patientId))
 		.where(

@@ -181,11 +181,16 @@ test('a doctor starts a medication from the catalog suggestions', async ({ page 
 	await page.getByRole('option', { name: 'Dipirona 500 mg, comprimido' }).click();
 	await expect(page.getByLabel('Medicamento', { exact: true })).toHaveValue('Dipirona 500 mg, comprimido');
 	await page.getByLabel('Posologia').fill('1 comprimido se tiver dor');
+	// "Alterar prescrição" asks only for the date and the prescription
+	await expect(page.getByRole('heading', { name: 'Alterar prescrição' })).toBeVisible();
+	await expect(page.getByLabel('Data da alteração')).toBeVisible();
+	await expect(page.getByLabel('Conteúdo da consulta')).toHaveCount(0);
 	await expectNoSidewaysScroll(page);
-	await page.getByRole('button', { name: 'Salvar consulta' }).click();
+	await page.getByRole('button', { name: 'Salvar prescrição' }).click();
 
-	await expect(page.getByRole('status')).toContainText('Consulta registrada.');
+	await expect(page.getByRole('status')).toContainText('Prescrição alterada.');
 	await expect(page.getByTestId('current-prescription')).toContainText('Dipirona 500 mg, comprimido');
+	await expect(page.getByTestId('prescription-change-label')).toHaveText('Alteração de prescrição');
 	await expect(page.getByTestId('prescription-changes')).toContainText('Iniciou Dipirona 500 mg, comprimido');
 	await expectNoSidewaysScroll(page);
 });

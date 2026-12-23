@@ -191,6 +191,11 @@ export const encounters = pgTable(
 		/** The day the encounter happened, as the doctor entered it (Brazilian calendar day). */
 		occurredOn: date('occurred_on', { mode: 'string' }).notNull(),
 		note: text('note').notNull(),
+		/**
+		 * 'consultation', or 'prescription_change' for an entry made from "Alterar prescrição" that
+		 * only changes medications (no text). Both work the same for the prescription history.
+		 */
+		kind: text('kind').notNull().default('consultation'),
 		...timestamps,
 		createdBy: uuid('created_by')
 			.notNull()
@@ -204,6 +209,8 @@ export const encounters = pgTable(
 	(t) => [
 		index('encounters_patient_idx').on(t.doctorId, t.patientId, t.occurredOn),
 		unique('encounters_doctor_id_id_key').on(t.doctorId, t.id),
+		check('encounters_kind_check', sql`${t.kind} in ('consultation', 'prescription_change')`),
+		check('encounters_prescription_change_note_check', sql`${t.kind} = 'consultation' or ${t.note} = ''`),
 		// The database refuses an encounter whose patient belongs to another doctor.
 		foreignKey({
 			name: 'encounters_patient_same_doctor_fk',

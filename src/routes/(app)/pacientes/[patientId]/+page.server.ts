@@ -29,7 +29,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		issuedForPatient(db, doctorId, patient.id),
 		currentTemplate(db, doctorId)
 	]);
-	const encounterDates = new Map(timeline.encounters.map((e) => [e.id, e.occurredOn]));
+	const encounterById = new Map(timeline.encounters.map((e) => [e.id, e]));
 	const today = todayInBrazil();
 	const startedOn = new Map(timeline.encounters.map((e) => [e.id, e.occurredOn]));
 	return {
@@ -63,7 +63,14 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		},
 		order,
 		hasTemplate: template !== null,
-		issued: issued.map((i) => ({ ...i, encounterOn: i.encounterId ? (encounterDates.get(i.encounterId) ?? null) : null }))
+		issued: issued.map((i) => {
+			const encounter = i.encounterId ? encounterById.get(i.encounterId) : undefined;
+			return {
+				...i,
+				encounterOn: encounter?.occurredOn ?? null,
+				encounterIsChange: encounter?.kind === 'prescription_change'
+			};
+		})
 	};
 };
 

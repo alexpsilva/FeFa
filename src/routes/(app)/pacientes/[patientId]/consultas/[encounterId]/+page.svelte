@@ -9,13 +9,15 @@
 	const actionLabel: Record<string, string> = { create: 'Registrada', update: 'Alterada', delete: 'Excluída', restore: 'Recuperada' };
 	const d = $derived(data.deletion);
 	const hasPrescriptionChanges = $derived(d.started.length + d.changed.length + d.stopped.length > 0);
+	const isChange = $derived(data.encounter.kind === 'prescription_change');
+	const noun = $derived(isChange ? 'alteração de prescrição' : 'consulta');
 </script>
 
-<svelte:head><title>Consulta de {formatDate(data.encounter.occurredOn)} · {data.patient.name} · FeFa</title></svelte:head>
+<svelte:head><title>{isChange ? 'Alteração de prescrição' : 'Consulta'} de {formatDate(data.encounter.occurredOn)} · {data.patient.name} · FeFa</title></svelte:head>
 
 <div class="space-y-4">
 	<a {href} class="text-sm font-medium text-brand-700 hover:underline">← {data.patient.name}</a>
-	<h1 class="text-2xl font-semibold">Editar consulta</h1>
+	<h1 class="text-2xl font-semibold">Editar {noun}</h1>
 
 	<div class="card p-4 sm:p-6">
 		{#key form}
@@ -25,12 +27,15 @@
 				errors={form && 'errors' in form && form.errors ? form.errors : {}}
 				submitLabel="Salvar alterações"
 				cancelHref={href}
+				withNote={!isChange}
+				dateLabel={isChange ? 'Data da alteração' : 'Data da consulta'}
 			>
 				{#snippet hidden()}
 					<input type="hidden" name="updatedAt" value={form && 'updatedAt' in form ? form.updatedAt : data.encounter.updatedAt} />
 				{/snippet}
 				{#snippet prescription()}
 					<PrescriptionSection
+						standalone={isChange}
 						items={data.prescription.items}
 						values={form && 'prescription' in form && form.prescription ? form.prescription : data.prescription.values}
 						errors={form && 'errors' in form && form.errors ? form.errors : {}}
@@ -40,7 +45,7 @@
 				{#snippet before()}
 					{#if form && 'conflict' in form}
 						<p role="alert" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-							Esta consulta foi alterada em outra janela depois que você abriu esta página. O seu texto continua
+							Esta {noun} foi alterada em outra janela depois que você abriu esta página. O seu texto continua
 							abaixo, mas ainda não foi salvo. Confira e salve de novo para manter a sua versão.
 						</p>
 					{/if}
@@ -63,7 +68,7 @@
 							<summary class="cursor-pointer text-brand-700">Ver versão anterior</summary>
 							<div class="mt-2 rounded-lg bg-slate-50 p-3">
 								<p class="text-slate-600">Data: {formatDate(change.before.occurredOn)}</p>
-								<p class="mt-1 whitespace-pre-wrap break-words">{change.before.note}</p>
+								{#if !isChange}<p class="mt-1 whitespace-pre-wrap break-words">{change.before.note}</p>{/if}
 							</div>
 						</details>
 					{/if}
@@ -73,15 +78,17 @@
 	</section>
 
 	<ConfirmDelete
-		title="Excluir consulta"
-		description="A consulta deixa de aparecer no histórico do paciente."
-		buttonLabel="Excluir consulta"
-		confirmLabel="Sim, excluir consulta"
+		title={`Excluir ${noun}`}
+		description={isChange
+			? 'A alteração de prescrição deixa de aparecer no histórico do paciente.'
+			: 'A consulta deixa de aparecer no histórico do paciente.'}
+		buttonLabel={`Excluir ${noun}`}
+		confirmLabel={`Sim, excluir ${noun}`}
 		blocked={d.blockedBy.length > 0 || !!(form && 'deleteBlocked' in form)}
 	>
 		{#snippet warning()}
 			<div role="alert" class="mt-3 rounded-lg border-2 border-red-600 bg-red-50 p-4 text-red-900" data-testid="delete-warning">
-				<p class="font-semibold">Atenção: excluir esta consulta não pode ser desfeito.</p>
+				<p class="font-semibold">Atenção: excluir esta {noun} não pode ser desfeito.</p>
 				{#if hasPrescriptionChanges}
 					<p class="mt-2 text-sm">As mudanças que ela fez na prescrição também serão desfeitas:</p>
 					<ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm">

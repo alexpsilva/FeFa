@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentPrescription, prescriptionAfter, type TimelineItem } from '#lib/prescription.ts';
-import { formatDate } from '#lib/format.ts';
+import { formatCpf, formatDate } from '#lib/format.ts';
 import type { Db } from './db';
 import {
 	issuedPrescriptions,
@@ -170,6 +170,7 @@ export async function samplePdf(db: Db, doctorId: string, today: string) {
 	if (!template) return null;
 	const content: PrescriptionContent = {
 		patientName: 'Paciente de Exemplo da Silva',
+		patientCpf: '123.456.789-09',
 		date: formatDate(today),
 		items: [
 			{ medicationName: 'Losartana potássica 50 mg, comprimido', dosage: 'Tomar 1 comprimido pela manhã.', endsOn: null, fromOtherDoctor: false, otherDoctorName: null },
@@ -204,7 +205,7 @@ const printed = (i: TimelineItem): PrintedItem => ({
 /**
  * Exports a patient's prescription with the doctor's current template, or in the default layout
  * (blank A4 headed by the doctor's name) when the doctor has no template. When the same
- * prescription was already exported (same patient name, date, medications, template version or
+ * prescription was already exported (same patient name and CPF, date, medications, template version or
  * default layout with the same doctor's name, and options), returns that stored PDF instead of
  * making a new one. Returns the issued prescription's id, or a refusal with a message for the
  * doctor.
@@ -242,6 +243,7 @@ export async function exportPrescription(
 	const content: PrescriptionContent = {
 		...(doctorName !== null && { doctorName }),
 		patientName: patient.name,
+		patientCpf: patient.cpf ? formatCpf(patient.cpf) : null,
 		date: formatDate(prescribedOn),
 		items: own,
 		otherDoctorItems: other
@@ -249,7 +251,8 @@ export async function exportPrescription(
 	const contentHash = createHash('sha256')
 		.update(
 			JSON.stringify({
-				v: 1,
+				// 2: name without "Paciente:", CPF, other doctors' medications without a heading
+				v: 2,
 				templateId: template?.id ?? null,
 				encounterId: options.encounterId,
 				prescribedOn,
