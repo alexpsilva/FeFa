@@ -251,6 +251,10 @@
 							{#if areas.date && data.canWrite}<button type="button" class="ml-1 text-brand-700 underline" onclick={() => (areas.date = null)}>remover</button>{/if}
 						</li>
 					</ul>
+					<p class="text-slate-500" data-testid="patient-area-hint">
+						A área do paciente recebe o nome, o endereço e o CPF. Se o endereço não couber nela, ele vai para o topo da lista de
+						medicamentos. Confira em Ver exemplo.
+					</p>
 				</div>
 			</div>
 		{/if}

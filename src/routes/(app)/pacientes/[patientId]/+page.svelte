@@ -93,6 +93,7 @@
 					<ExportPrescription
 						patientId={p.id}
 						hasTemplate={data.hasTemplate}
+						hasAddress={data.hasAddress}
 						hasOtherDoctors={data.prescription.some((i) => i.fromOtherDoctor)}
 						error={exportError(null)}
 					/>
@@ -213,6 +214,7 @@
 											patientId={p.id}
 											encounterId={encounter.id}
 											hasTemplate={data.hasTemplate}
+											hasAddress={data.hasAddress}
 											hasOtherDoctors={encounter.after.some((i) => i.fromOtherDoctor)}
 											error={exportError(encounter.id)}
 										/>

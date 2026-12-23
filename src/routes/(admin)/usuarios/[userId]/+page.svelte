@@ -2,7 +2,8 @@
 	import UserActivity from '#lib/components/UserActivity.svelte';
 	import PasswordAccess from '#lib/components/PasswordAccess.svelte';
 	import UserForm from '#lib/components/UserForm.svelte';
-	import { formatDateTime } from '#lib/format.ts';
+	import { formatCrm } from '#lib/doctorProfile.ts';
+	import { formatDateTime, formatPhone } from '#lib/format.ts';
 	import { ROLE_LABEL } from '#lib/userLabels.ts';
 
 	let { data, form } = $props();
@@ -39,6 +40,32 @@
 
 	{#if form && 'accessError' in form}
 		<p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{form.accessError}</p>
+	{/if}
+
+	{#if isDoctor}
+		<section class="card p-4 text-sm sm:p-6" aria-labelledby="professional-title" data-testid="professional-data">
+			<h2 id="professional-title" class="font-semibold">Dados profissionais</h2>
+			{#if user.crmNumber && user.crmUf && user.officeAddress}
+				<dl class="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+					<dt class="text-slate-500">CRM</dt>
+					<dd>{formatCrm(user.crmUf, user.crmNumber)}</dd>
+					<dt class="text-slate-500">Consultório</dt>
+					<dd class="whitespace-pre-line">{user.officeAddress}</dd>
+					<dt class="text-slate-500">Telefone</dt>
+					<dd>{user.phone ? formatPhone(user.phone) : 'Não informado'}</dd>
+				</dl>
+			{:else}
+				<p class="mt-1 text-slate-600">
+					Ainda não preenchidos. {isTest
+						? 'Ao entrar como este médico de teste, o FeFa pede esses dados antes de qualquer outra tela.'
+						: 'O usuário preenche no primeiro acesso, antes de usar o FeFa.'}
+				</p>
+			{/if}
+			<p class="mt-2 text-slate-500">
+				{isTest ? 'Para alterar, entre como este médico de teste e abra Meus dados.' : 'Só o próprio usuário altera estes dados, em Meus dados.'}
+				Eles saem na receita impressa sem modelo.
+			</p>
+		</section>
 	{/if}
 
 	{#if isTest}

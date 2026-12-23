@@ -7,11 +7,13 @@
 //      a real doctor (every write is refused here, before any form action runs), and with full
 //      doctor permissions for a test doctor ("Entrar como"). Every page opened and every write
 //      in these modes is recorded.
+//   4. A doctor without CRM, CRM state and office address gets only "Meus dados" until they are
+//      filled in: every other clinical page and form is refused here (Alex, 2026-12-23).
 // Record queries then filter by locals.doctorId (see src/lib/server/records.ts).
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { getDb } from '#lib/server/config.ts';
-import { findActiveUser, findDoctor } from '#lib/server/auth/accounts.ts';
+import { findActiveUser, findDoctor, type SessionUser } from '#lib/server/auth/accounts.ts';
 import { clearSession, clearViewAs, resolveSession, VIEW_AS_COOKIE } from '#lib/server/auth/session.ts';
 import { setFlash } from '#lib/server/flash.ts';
 
@@ -28,6 +30,8 @@ function areaOf(routeId: string | null): Area {
 const MEDICATION_SUGGESTIONS = '/(app)/medicamentos';
 const READ_ONLY = 'Modo somente leitura: no "Ver como" nada pode ser gravado.';
 const NOT_FOUND = 'Não encontramos esta página.';
+const PROFILE_PAGE = '/(app)/meus-dados';
+const PROFILE_NEEDED = 'Antes de usar o FeFa, preencha seus dados profissionais. Eles saem na receita impressa.';
 const GONE = 'Este médico não está mais disponível. Se era um médico de teste, ele expirou ou foi excluído. Volte para Usuários.';
 
 // PDFs the page prints from a hidden frame of its own (same site only)
@@ -49,6 +53,16 @@ function refuseWrite(event: RequestEvent): never {
 	setFlash(event.cookies, READ_ONLY, 'error');
 	// SvelteKit answers a form sent by JavaScript (use:enhance) with a redirect action result
 	redirect(303, backTo(event));
+}
+
+/**
+ * A doctor without the professional data a prescription needs gets only "Meus dados". A page goes
+ * there; a form sent from elsewhere is refused before its action runs, and goes there too.
+ */
+function requireProfile(event: RequestEvent, doctor: SessionUser): void {
+	if (doctor.profileComplete || event.route.id === PROFILE_PAGE) return;
+	if (!isRead(event)) setFlash(event.cookies, PROFILE_NEEDED, 'error');
+	redirect(303, '/meus-dados');
 }
 
 /** The page a refused form came from, if it is one of FeFa's own clinical pages; else that form's own page. */
@@ -99,6 +113,7 @@ async function authorize(event: RequestEvent): Promise<void> {
 
 	if (user.role === 'doctor') {
 		locals.doctorId = user.id;
+		requireProfile(event, user);
 		return;
 	}
 	if (user.role !== 'admin') error(404, NOT_FOUND);
@@ -120,6 +135,8 @@ async function authorize(event: RequestEvent): Promise<void> {
 
 	locals.doctorId = doctor.id;
 	locals.viewAs = { doctor, canWrite };
+	// "Ver como" shows exactly what the doctor sees: "Meus dados" until it is filled in
+	requireProfile(event, doctor);
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

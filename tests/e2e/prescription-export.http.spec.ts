@@ -1,6 +1,6 @@
 // Prescription templates and exported PDFs through plain HTTP, as a browser would send them.
 import { whitePng } from '../support/png';
-import { ADMIN, DOCTOR_A, DOCTOR_B, uniqueName } from './fixtures';
+import { ADMIN, DOCTOR_A, DOCTOR_B, PATIENT_ADDRESS, uniqueName } from './fixtures';
 import { expect, test, userId } from './session';
 
 const AREAS = JSON.stringify({
@@ -50,7 +50,14 @@ test('a doctor saves a template, exports a prescription and gets the same file b
 			}
 		})
 	).text();
-	expect(html).toContain('Incluir medicamentos de outros médicos');
+	expect(html).toContain('cadastre o endereço do paciente');
+
+	// Without the patient's address the server refuses, whatever the page shows
+	response = await doctor.post(`${patientUrl}?/exportar`, { form: { modo: 'baixar' }, maxRedirects: 0 });
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('Para gerar a receita, cadastre o endereço do paciente.');
+	await doctor.post(`${patientUrl}/editar?/save`, { form: { name, phones: '', address: PATIENT_ADDRESS } });
+	expect(await (await doctor.get(patientUrl)).text()).toContain('Incluir medicamentos de outros médicos');
 
 	// "Baixar PDF" of the current prescription: the PDF is made, saved and downloaded
 	response = await doctor.post(`${patientUrl}?/exportar`, { form: { modo: 'baixar' }, maxRedirects: 0 });
@@ -88,7 +95,7 @@ test('another doctor never reaches the template, the PDFs or the export of someo
 	await doctorA.post('/modelo-receita', {
 		multipart: { image: { name: 'modelo.png', mimeType: 'image/png', buffer: Buffer.from(whitePng(420, 595)) }, paper: 'A5', fontSize: '12', areas: AREAS }
 	});
-	const patientUrl = new URL((await doctorA.post('/pacientes/novo', { form: { name: uniqueName('Isolado'), phones: '' } })).url()).pathname;
+	const patientUrl = new URL((await doctorA.post('/pacientes/novo', { form: { name: uniqueName('Isolado'), phones: '', address: PATIENT_ADDRESS } })).url()).pathname;
 	await doctorA.post(`${patientUrl}/consultas/nova`, {
 		form: { occurredOn: '2026-12-02', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Isolado', 'added.0.dosage': 'x' }
 	});
@@ -106,7 +113,7 @@ test('"Ver como": the admin can open the doctor’s issued PDFs but cannot expor
 	await doctor.post('/modelo-receita', {
 		multipart: { image: { name: 'modelo.png', mimeType: 'image/png', buffer: Buffer.from(whitePng(420, 595)) }, paper: 'A4', fontSize: '12', areas: AREAS }
 	});
-	const patientUrl = new URL((await doctor.post('/pacientes/novo', { form: { name: uniqueName('Admin'), phones: '' } })).url()).pathname;
+	const patientUrl = new URL((await doctor.post('/pacientes/novo', { form: { name: uniqueName('Admin'), phones: '', address: PATIENT_ADDRESS } })).url()).pathname;
 	await doctor.post(`${patientUrl}/consultas/nova`, {
 		form: { occurredOn: '2026-12-03', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Visto', 'added.0.dosage': 'x' }
 	});

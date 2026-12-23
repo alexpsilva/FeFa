@@ -2,8 +2,10 @@
 // text goes only inside the areas the doctor marked on it. The text keeps the size the doctor
 // chose; a list that does not fit continues on another page with the same template.
 //
-// A doctor without a template gets the default layout: a blank A4 page with the doctor's name at
-// the top, then the patient, the date and the numbered medications (Alex, 2026-12-22).
+// A doctor without a template gets the default layout: a blank A4 page with the doctor's name,
+// CRM, office address and phone at the top, then the patient, the date and the numbered
+// medications (Alex, 2026-12-22 and 2026-12-23). The patient's name, address and CPF are printed
+// with or without a template (Lei 5.991/1973, art. 35).
 //
 // The layout (wrapping and pages) is pure and unit tested; renderPrescriptionPdf draws it with
 // pdf-lib.
@@ -31,7 +33,11 @@ export type PrintedItem = {
 export type PrescriptionContent = {
 	/** Printed at the top of the default layout; absent with a template (the receituário has it). */
 	doctorName?: string;
+	/** Under the name in the default layout: "CRM-RJ 123456", the office address, the phone. */
+	doctorDetails?: string[];
 	patientName: string;
+	/** The patient's address; absent only in PDFs issued before it was required. */
+	patientAddress?: string | null;
 	/** The patient's CPF, already formatted (000.000.000-00); absent or null when not registered. */
 	patientCpf?: string | null;
 	/** The printed date, already formatted (dd/mm/aaaa). */
@@ -96,20 +102,57 @@ function formatEndsOn(iso: string) {
 	return `${d}/${m}/${y}`;
 }
 
-/** What identifies the patient: the name with no label, and "CPF 000.000.000-00" when registered. */
+/**
+ * What identifies the patient: the name with no label, the address, and "CPF 000.000.000-00" when
+ * registered.
+ */
 export function patientLines(content: PrescriptionContent): string[] {
-	return content.patientCpf ? [content.patientName, `CPF ${content.patientCpf}`] : [content.patientName];
+	const lines = [content.patientName];
+	if (content.patientAddress) lines.push(content.patientAddress);
+	if (content.patientCpf) lines.push(`CPF ${content.patientCpf}`);
+	return lines;
 }
 
-/**
- * The lines printed in the template's patient area, which has room for `fit` lines: the name, then
- * the CPF on its own line; when only the name fits, the CPF follows it on the same line.
- */
-export function patientAreaLines(content: PrescriptionContent, width: number, fit: number, measure: Measure): string[] {
-	const [name, cpf] = patientLines(content);
+/** The name and CPF in an area with room for `fit` lines: the CPF on its own line, or after the name. */
+function nameAndCpfLines(content: PrescriptionContent, width: number, fit: number, measure: Measure): string[] {
+	const name = content.patientName;
+	const cpf = content.patientCpf ? `CPF ${content.patientCpf}` : null;
 	const nameLines = wrapText(name, width, measure);
 	if (cpf && nameLines.length + 1 <= fit) return [...nameLines, cpf];
 	return wrapText(cpf ? `${name} · ${cpf}` : name, width, measure).slice(0, fit);
+}
+
+/**
+ * The template's patient area, with room for `fit` lines: the name, the address, then the CPF on
+ * its own line (or after the name when there is no room for it). The address is never cut: when
+ * it does not fit whole, `addressOverflow` says it goes at the top of the medication area instead.
+ */
+export function patientAreaLayout(
+	content: PrescriptionContent,
+	width: number,
+	fit: number,
+	measure: Measure
+): { lines: string[]; addressOverflow: boolean } {
+	const address = content.patientAddress ? wrapText(content.patientAddress, width, measure) : [];
+	const whole = (): { lines: string[]; addressOverflow: boolean } => ({
+		lines: nameAndCpfLines(content, width, fit, measure),
+		addressOverflow: address.length > 0
+	});
+	if (address.length === 0) return whole();
+	const room = fit - address.length;
+	const nameLines = wrapText(content.patientName, width, measure);
+	if (nameLines.length > room) return whole();
+	if (!content.patientCpf) return { lines: [...nameLines, ...address], addressOverflow: false };
+	const cpf = `CPF ${content.patientCpf}`;
+	if (nameLines.length + 1 <= room) return { lines: [...nameLines, ...address, cpf], addressOverflow: false };
+	const folded = wrapText(`${content.patientName} · ${cpf}`, width, measure);
+	if (folded.length <= room) return { lines: [...folded, ...address], addressOverflow: false };
+	return whole();
+}
+
+/** The lines printed in the template's patient area (see patientAreaLayout). */
+export function patientAreaLines(content: PrescriptionContent, width: number, fit: number, measure: Measure): string[] {
+	return patientAreaLayout(content, width, fit, measure).lines;
 }
 
 /** The medication list as blocks: one per medication, numbered, posology indented under it. */
@@ -229,7 +272,7 @@ const INK = rgb(0.07, 0.07, 0.07);
 const RULE = rgb(0.6, 0.6, 0.6);
 
 /** The default layout (no template): A4, 2 cm margins, the letter size used for templates by default. */
-export const DEFAULT_LAYOUT = { paper: 'A4' as PaperSize, margin: 56.69, fontSize: 12, doctorNameSize: 16 };
+export const DEFAULT_LAYOUT = { paper: 'A4' as PaperSize, margin: 56.69, fontSize: 12, doctorNameSize: 16, doctorDetailsSize: 10 };
 
 export type RenderedPdf = { bytes: Uint8Array; pages: number };
 
@@ -273,11 +316,17 @@ export async function renderPrescriptionPdf(
 				height: placed.height
 			});
 	} else {
-		const { margin, doctorNameSize } = DEFAULT_LAYOUT;
+		const { margin, doctorNameSize, doctorDetailsSize } = DEFAULT_LAYOUT;
 		const width = pageSize.width - 2 * margin;
 		const nameLines = wrapText(content.doctorName ?? '', width, (text) => bold.widthOfTextAtSize(clean(text), doctorNameSize), true).slice(0, 2);
 		const nameLineHeight = doctorNameSize * LINE_HEIGHT;
-		const ruleY = pageSize.height - margin - nameLines.length * nameLineHeight - 8;
+		// CRM, office address and phone under the name, in smaller letters (an address keeps all its lines)
+		const detailLines = (content.doctorDetails ?? []).flatMap((text) =>
+			wrapText(text, width, (t) => regular.widthOfTextAtSize(clean(t), doctorDetailsSize))
+		);
+		const detailLineHeight = doctorDetailsSize * LINE_HEIGHT;
+		const detailsTop = pageSize.height - margin - nameLines.length * nameLineHeight - (detailLines.length ? 2 : 0);
+		const ruleY = detailsTop - detailLines.length * detailLineHeight - 8;
 		const top = ruleY - lineHeight * 1.5;
 		medsBox = { x: margin, top, width, height: top - margin };
 		background = (page) => {
@@ -290,12 +339,33 @@ export async function renderPrescriptionPdf(
 					color: INK
 				})
 			);
+			detailLines.forEach((line, i) =>
+				page.drawText(clean(line), {
+					x: margin,
+					y: detailsTop - i * detailLineHeight - doctorDetailsSize,
+					size: doctorDetailsSize,
+					font: regular,
+					color: INK
+				})
+			);
 			page.drawLine({ start: { x: margin, y: ruleY }, end: { x: pageSize.width - margin, y: ruleY }, thickness: 0.75, color: RULE });
 		};
 	}
 
+	// The template's patient area: the name, address and CPF; an address that does not fit there
+	// whole goes at the top of the medication area instead of being cut
+	const patientLayout = patientBox
+		? patientAreaLayout(content, patientBox.width, Math.max(1, Math.floor(patientBox.height / lineHeight)), measure)
+		: null;
+
 	// Patient and date go at the top of the medication area when they have no area of their own
 	const header: Block[] = [];
+	if (patientLayout?.addressOverflow && content.patientAddress) {
+		header.push({
+			lines: wrapText(content.patientAddress, medsBox.width, measure).map((text) => ({ text, bold: false, indent: 0 })),
+			gapBefore: false
+		});
+	}
 	if (!patientBox) {
 		header.push({
 			lines: patientLines(content)
@@ -326,19 +396,14 @@ export async function renderPrescriptionPdf(
 		lines.slice(0, fit).forEach((line, i) => drawLine(page, line, box.x, box.top - i * lineHeight, false));
 	};
 
-	// The patient's own area: the name, then the CPF on its own line; when the area has room for
-	// only the name, the CPF follows it on the same line
-	const drawPatient = (page: PDFPage, box: Box) => {
-		const fit = Math.max(1, Math.floor(box.height / lineHeight));
-		patientAreaLines(content, box.width, fit, measure).forEach((line, i) =>
-			drawLine(page, line, box.x, box.top - i * lineHeight, false)
-		);
+	const drawPatient = (page: PDFPage, box: Box, lines: string[]) => {
+		lines.forEach((line, i) => drawLine(page, line, box.x, box.top - i * lineHeight, false));
 	};
 
 	pages.forEach((layout, index) => {
 		const page = pdf.addPage([pageSize.width, pageSize.height]);
 		background(page);
-		if (patientBox) drawPatient(page, patientBox);
+		if (patientBox && patientLayout) drawPatient(page, patientBox, patientLayout.lines);
 		if (dateBox) drawClipped(page, dateBox, content.date);
 		headerLines.forEach((line, i) => drawLine(page, line.text, medsBox.x, medsBox.top - i * lineHeight, false));
 		const top = medsBox.top - headerHeight;

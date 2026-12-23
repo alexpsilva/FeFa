@@ -10,17 +10,22 @@
 		encounterId = null,
 		hasOtherDoctors = false,
 		hasTemplate,
+		hasAddress = true,
 		error = null
 	}: {
 		patientId: string;
 		encounterId?: string | null;
 		hasOtherDoctors?: boolean;
 		hasTemplate: boolean;
+		/** False while the patient has no address: the server refuses the export, so say why first. */
+		hasAddress?: boolean;
 		error?: string | null;
 	} = $props();
 
 	let busy = $state(false);
 	let message = $state<string | null>(null);
+	/** The server refused because the patient has no address (it may have been cleared in another window). */
+	let needsAddress = $state(false);
 
 	function print(location: string) {
 		const phone = matchMedia('(pointer: coarse)').matches;
@@ -51,10 +56,16 @@
 		<!-- Without a template the PDF uses the default layout: a blank A4 page with the doctor's name.
 		     Said once, on "Prescrição atual", not under every encounter. -->
 		<p class="text-sm text-slate-600" data-testid="no-template-hint">
-			Sem modelo, a receita sai numa folha A4 em branco com o seu nome.
+			Sem modelo, a receita sai numa folha A4 em branco com o seu nome, CRM e endereço do consultório.
 			<a href="/modelo-receita" class="font-medium text-brand-700 hover:underline">Cadastre seu modelo de receita</a> para usar o seu receituário.
 		</p>
 	{/if}
+	{#if !hasAddress}
+		<p class="text-sm text-amber-900" data-testid="needs-address">
+			Para gerar a receita, cadastre o endereço do paciente. A lei pede o endereço na receita.
+			<a href={`/pacientes/${patientId}/editar`} class="font-medium text-brand-700 hover:underline">Editar dados do paciente</a>
+		</p>
+	{:else}
 	<form
 		method="POST"
 		action="?/exportar"
@@ -63,6 +74,7 @@
 		use:enhance={({ submitter }) => {
 			busy = true;
 			message = null;
+			needsAddress = false;
 			const mode = submitter?.getAttribute('value');
 			return async ({ result, update }) => {
 				busy = false;
@@ -73,6 +85,7 @@
 				}
 				if (result.type === 'failure') {
 					message = (result.data?.exportError as string) ?? 'Não foi possível exportar.';
+					needsAddress = result.data?.needsAddress === true;
 					return;
 				}
 				await update();
@@ -93,7 +106,13 @@
 			>
 		</div>
 		{#if message ?? error}
-			<p class="w-full text-sm text-red-700" role="alert">{message ?? error}</p>
+			<p class="w-full text-sm text-red-700" role="alert">
+				{message ?? error}
+				{#if needsAddress}
+					<a href={`/pacientes/${patientId}/editar`} class="font-medium text-brand-700 hover:underline">Editar dados do paciente</a>
+				{/if}
+			</p>
 		{/if}
 	</form>
+	{/if}
 </div>

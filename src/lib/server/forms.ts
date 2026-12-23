@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { digitsOnly, isIsoDate, isValidCpf, todayInBrazil } from '#lib/format.ts';
+import { MAX_CRM_DIGITS, MAX_OFFICE_ADDRESS, UFS, type DoctorProfile } from '#lib/doctorProfile.ts';
 import type { EncounterInput, PatientInput } from './records';
 import type { ItemFields, PrescriptionInput } from './prescriptions';
 
@@ -309,4 +310,45 @@ export function parseUserForm(form: FormData):
 export function parseTestDoctorForm(form: FormData): { ok: true; name: string } | { ok: false; errors: FieldErrors } {
 	const result = userSchema.pick({ name: true }).safeParse({ name: str(form, 'name') });
 	return result.success ? { ok: true, name: result.data.name } : { ok: false, errors: toErrors(result.error) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// "Meus dados": the doctor's professional data, printed on prescriptions
+
+const profileSchema = z.object({
+	crmNumber: z
+		.string()
+		.transform((v) => v.replace(/[\s.\-/]/g, ''))
+		.pipe(
+			z
+				.string()
+				.min(1, 'Informe o número do CRM.')
+				.regex(/^[0-9]+$/, 'Use só os números do CRM.')
+				.max(MAX_CRM_DIGITS, `O número do CRM pode ter no máximo ${MAX_CRM_DIGITS} dígitos.`)
+		),
+	crmUf: z.string().refine((v) => (UFS as readonly string[]).includes(v), 'Escolha o estado do CRM.'),
+	officeAddress: z
+		.string()
+		.trim()
+		.min(1, 'Informe o endereço do consultório.')
+		.max(MAX_OFFICE_ADDRESS, `O endereço pode ter no máximo ${MAX_OFFICE_ADDRESS} caracteres.`),
+	phone: z
+		.string()
+		.trim()
+		.refine((v) => !v || (digitsOnly(v).length >= 8 && digitsOnly(v).length <= 15), 'Telefone inválido. Use DDD e número, como (21) 3456-7890.')
+		.transform((v) => (v ? digitsOnly(v) : null))
+});
+
+export function profileFormValues(form: FormData) {
+	return {
+		crmNumber: str(form, 'crmNumber'),
+		crmUf: str(form, 'crmUf'),
+		officeAddress: str(form, 'officeAddress'),
+		phone: str(form, 'phone')
+	};
+}
+
+export function parseProfileForm(form: FormData): { ok: true; data: DoctorProfile } | { ok: false; errors: FieldErrors } {
+	const result = profileSchema.safeParse(profileFormValues(form));
+	return result.success ? { ok: true, data: result.data } : { ok: false, errors: toErrors(result.error) };
 }

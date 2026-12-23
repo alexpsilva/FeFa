@@ -63,6 +63,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		},
 		order,
 		hasTemplate: template !== null,
+		/** The law asks for the patient's address on the prescription: no export without it. */
+		hasAddress: !!patient.address?.trim(),
 		issued: issued.map((i) => {
 			const encounter = i.encounterId ? encounterById.get(i.encounterId) : undefined;
 			return {
@@ -87,7 +89,9 @@ export const actions: Actions = {
 			today: todayInBrazil()
 		});
 		if (!result) error(404, 'Prescrição não encontrada.');
-		if ('exportError' in result) return fail(400, { exportError: result.exportError, exportFor: encounterId });
+		if ('exportError' in result) {
+			return fail(400, { exportError: result.exportError, needsAddress: result.needsAddress ?? false, exportFor: encounterId });
+		}
 		const download = form.get('modo') === 'baixar' ? '?baixar=1' : '';
 		redirect(303, `/pacientes/${params.patientId}/receitas/${result.id}${download}`);
 	}

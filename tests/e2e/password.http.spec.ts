@@ -13,7 +13,7 @@ async function anonymous(playwright: PlaywrightWorkerArgs['playwright'], baseURL
 
 async function newDoctor() {
 	const email = uniqueEmail('senha');
-	const [row] = await db()`insert into users (name, email) values (${uniqueName('Dra.')}, ${email}) returning id, name`;
+	const [row] = await db()`insert into users (name, email, crm_number, crm_uf, office_address) values (${uniqueName('Dra.')}, ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ') returning id, name`;
 	return { id: row.id as string, name: row.name as string, email };
 }
 

@@ -5,6 +5,7 @@ import {
 	areaBox,
 	medicationBlocks,
 	paginate,
+	patientAreaLayout,
 	patientAreaLines,
 	patientLines,
 	renderPrescriptionPdf,
@@ -87,6 +88,36 @@ describe('patient lines', () => {
 		expect(patientAreaLines(content, 100, 1, measure)).toEqual(['Maria Fictícia · CPF 123.456.789-09']);
 		expect(patientAreaLines({ ...base, patientName: 'Maria Fictícia' }, 100, 1, measure)).toEqual(['Maria Fictícia']);
 	});
+
+	const withAddress = { ...base, patientName: 'Maria Fictícia', patientAddress: 'Rua Fictícia, 1', patientCpf: '123.456.789-09' };
+
+	it('prints the address between the name and the CPF', () => {
+		expect(patientLines(withAddress)).toEqual(['Maria Fictícia', 'Rua Fictícia, 1', 'CPF 123.456.789-09']);
+		expect(patientLines({ ...withAddress, patientCpf: null })).toEqual(['Maria Fictícia', 'Rua Fictícia, 1']);
+	});
+
+	it('fits the address in the template’s patient area, folding the CPF beside the name if needed', () => {
+		expect(patientAreaLayout(withAddress, 100, 3, measure)).toEqual({
+			lines: ['Maria Fictícia', 'Rua Fictícia, 1', 'CPF 123.456.789-09'],
+			addressOverflow: false
+		});
+		expect(patientAreaLayout(withAddress, 100, 2, measure)).toEqual({
+			lines: ['Maria Fictícia · CPF 123.456.789-09', 'Rua Fictícia, 1'],
+			addressOverflow: false
+		});
+		expect(patientAreaLayout({ ...withAddress, patientCpf: null }, 100, 2, measure)).toEqual({
+			lines: ['Maria Fictícia', 'Rua Fictícia, 1'],
+			addressOverflow: false
+		});
+	});
+
+	it('never cuts the address: when it does not fit whole, it goes to the medication area', () => {
+		expect(patientAreaLayout(withAddress, 100, 1, measure)).toEqual({ lines: ['Maria Fictícia · CPF 123.456.789-09'], addressOverflow: true });
+		// An address of two lines and a name do not fit in two lines
+		const long = { ...withAddress, patientCpf: null, patientAddress: 'Rua Fictícia de Nome Comprido, 1000, apartamento 1201' };
+		expect(patientAreaLayout(long, 30, 2, measure)).toEqual({ lines: ['Maria Fictícia'], addressOverflow: true });
+		expect(patientAreaLayout(long, 30, 3, measure).addressOverflow).toBe(false);
+	});
 });
 
 describe('paginate', () => {
@@ -162,6 +193,31 @@ describe('renderPrescriptionPdf', () => {
 		expect(doc.getPage(0).getHeight()).toBeCloseTo(841.89);
 		// No image on the page: only text and a line
 		expect(pdf.bytes.byteLength).toBeLessThan(10_000);
+	});
+
+	it('without a template, prints the doctor’s CRM, office and phone, and the patient’s address', async () => {
+		const content: PrescriptionContent = {
+			doctorName: 'Dra. Fictícia de Souza',
+			doctorDetails: ['CRM-RJ 123456', 'Rua do Consultório Fictício, 10, sala 201, Botafogo, Rio de Janeiro - RJ', 'Tel. (21) 3456-7890'],
+			patientName: 'Paciente Fictício',
+			patientAddress: 'Rua Fictícia, 1, Centro, Rio de Janeiro - RJ',
+			patientCpf: '123.456.789-09',
+			date: '22/12/2026',
+			items: [item('Dipirona 500 mg', '1 cp se dor')],
+			otherDoctorItems: []
+		};
+		await expect(renderPrescriptionPdf(null, content, { title: 'Receita' })).resolves.toMatchObject({ pages: 1 });
+	});
+
+	it('with a small patient area, moves a long address to the medication area instead of cutting it', async () => {
+		const content: PrescriptionContent = {
+			patientName: 'Paciente Fictício',
+			patientAddress: 'Rua Fictícia de Nome Bem Comprido, 1000, apartamento 1201, bloco B, Centro, Rio de Janeiro - RJ',
+			date: '22/12/2026',
+			items: [item('Dipirona 500 mg', '1 cp se dor')],
+			otherDoctorItems: []
+		};
+		await expect(renderPrescriptionPdf(template(), content, { title: 'Receita' })).resolves.toMatchObject({ pages: 1 });
 	});
 
 	it('without a template, continues a long list on more pages', async () => {

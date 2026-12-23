@@ -61,7 +61,16 @@ export async function listUsers(db: Db) {
 
 export async function getUser(db: Db, id: string) {
 	const [user] = await db
-		.select({ ...listColumns, passwordSetAt: users.passwordSetAt, createdAt: users.createdAt, updatedAt: users.updatedAt })
+		.select({
+			...listColumns,
+			passwordSetAt: users.passwordSetAt,
+			createdAt: users.createdAt,
+			updatedAt: users.updatedAt,
+			crmNumber: users.crmNumber,
+			crmUf: users.crmUf,
+			officeAddress: users.officeAddress,
+			phone: users.phone
+		})
 		.from(users)
 		.where(and(eq(users.id, id), notExpired()));
 	return user ?? null;

@@ -1,7 +1,7 @@
 // The real interface in a browser. Runs on a laptop-sized screen and on a phone-sized screen.
 import { expect, test, type Page } from '@playwright/test';
 import { whitePng } from '../support/png';
-import { DOCTOR_A, uniqueEmail, uniqueName } from './fixtures';
+import { DOCTOR_A, PATIENT_ADDRESS, uniqueEmail, uniqueName } from './fixtures';
 import { db, sessionCookies } from './session';
 
 /** Starts with the cookies a Google sign-in leaves (the app has no other sign-in). */
@@ -81,7 +81,7 @@ test('a doctor registers a patient and their consultations', async ({ page }) =>
 
 test('the patient list shows the notes on one cropped line instead of CPF and phone', async ({ page, playwright, baseURL }) => {
 	const email = uniqueEmail('lista');
-	await db()`insert into users (name, email) values ('Dra. Lista Teste', ${email})`;
+	await db()`insert into users (name, email, crm_number, crm_uf, office_address) values ('Dra. Lista Teste', ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ')`;
 	await page.context().addCookies(await sessionCookies(email, baseURL!));
 	const api = await playwright.request.newContext({
 		baseURL,
@@ -134,21 +134,29 @@ test('the name at the top opens a menu with the settings and Sair', async ({ pag
 
 test('a doctor without a template downloads a prescription in the default layout', async ({ page, baseURL, playwright }) => {
 	const email = uniqueEmail('semmodelo');
-	await db()`insert into users (name, email) values ('Dra. Sem Modelo', ${email})`;
+	await db()`insert into users (name, email, crm_number, crm_uf, office_address) values ('Dra. Sem Modelo', ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ')`;
 	await page.context().addCookies(await sessionCookies(email, baseURL!));
 	const api = await playwright.request.newContext({
 		baseURL,
 		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
 		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
 	});
-	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Padrao'), phones: '' } });
+	const patientName = uniqueName('Padrao');
+	const created = await api.post('/pacientes/novo', { form: { name: patientName, phones: '' } });
 	const patientUrl = new URL(created.url()).pathname;
 	await api.post(`${patientUrl}/consultas/nova`, {
 		form: { occurredOn: '2026-12-01', note: '', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 10 mg', 'added.0.dosage': '1 comprimido ao dia' }
 	});
-	await api.dispose();
 	await page.goto(patientUrl);
 	const prescription = page.getByTestId('current-prescription');
+	// Without the patient's address there is no prescription: the page says why and where to add it
+	await expect(prescription.getByTestId('needs-address')).toContainText('cadastre o endereço do paciente');
+	await expect(prescription.getByRole('button', { name: 'Baixar PDF' })).toHaveCount(0);
+	await prescription.getByRole('link', { name: 'Editar dados do paciente' }).click();
+	await expect(page.getByTestId('address-hint')).toContainText('sem o endereço não dá para gerar a receita');
+	await api.post(`${patientUrl}/editar?/save`, { form: { name: patientName, phones: '', address: PATIENT_ADDRESS } });
+	await api.dispose();
+	await page.goto(patientUrl);
 	await expect(prescription.getByTestId('no-template-hint')).toContainText('folha A4 em branco');
 	await expect(prescription.getByRole('link', { name: 'Cadastre seu modelo de receita' })).toHaveAttribute('href', '/modelo-receita');
 	const downloading = page.waitForEvent('download');
@@ -248,7 +256,7 @@ test('messages close by themselves after 10 seconds', async ({ page }) => {
 test('a doctor marks the areas of a prescription template and downloads a prescription', async ({ page, baseURL, playwright }) => {
 	// A doctor of its own, so other tests' templates never get in the way
 	const email = uniqueEmail('modelo');
-	await db()`insert into users (name, email) values ('Dra. Modelo Teste', ${email})`;
+	await db()`insert into users (name, email, crm_number, crm_uf, office_address) values ('Dra. Modelo Teste', ${email}, '123456', 'RJ', 'Rua do Consultório Fictício, 10, Rio de Janeiro - RJ')`;
 	await page.context().addCookies(await sessionCookies(email, baseURL!));
 	await page.goto('/modelo-receita');
 	await expect(page.getByRole('heading', { name: 'Modelo de receita' })).toBeVisible();
@@ -279,7 +287,7 @@ test('a doctor marks the areas of a prescription template and downloads a prescr
 		extraHTTPHeaders: { origin: baseURL!, accept: 'text/html' },
 		storageState: { cookies: await sessionCookies(email, baseURL!), origins: [] }
 	});
-	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '' } });
+	const created = await api.post('/pacientes/novo', { form: { name: uniqueName('Receita'), phones: '', address: PATIENT_ADDRESS } });
 	const patientUrl = new URL(created.url()).pathname;
 	expect(patientUrl).toMatch(/^\/pacientes\/[0-9a-f-]{36}$/);
 	const encounter = await api.post(`${patientUrl}/consultas/nova`, {

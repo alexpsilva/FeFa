@@ -162,7 +162,18 @@
 
 	<div>
 		<label class="label" for="address">Endereço</label>
-		<input class="field" id="address" name="address" value={values.address} maxlength="500" autocomplete="off" />
+		<input
+			class="field"
+			id="address"
+			name="address"
+			value={values.address}
+			maxlength="500"
+			autocomplete="off"
+			aria-describedby={errors.address ? 'address-error' : 'address-hint'}
+		/>
+		<p id="address-hint" class="mt-1 text-sm text-slate-500" data-testid="address-hint">
+			Opcional, mas sem o endereço não dá para gerar a receita: a lei pede o endereço do paciente nela.
+		</p>
 		<FieldError id="address-error" message={errors.address} />
 	</div>
 
