@@ -1,7 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/config.ts';
 import { setFlash } from '#lib/server/flash.ts';
-import { encounterFormValues, parseEncounterWithPrescription, prescriptionFormValues } from '#lib/server/forms.ts';
+import {
+	encounterFormValues,
+	parseEncounterWithPrescription,
+	parsePrescriptionChangeForm,
+	prescriptionFormValues
+} from '#lib/server/forms.ts';
 import { loadTimeline, prescriptionDeletionImpact, prescriptionFormData } from '#lib/server/prescriptions.ts';
 import {
 	getEncounter,
@@ -33,6 +38,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			id: encounter.id,
 			occurredOn: encounter.occurredOn,
 			note: encounter.note,
+			kind: encounter.kind as 'consultation' | 'prescription_change',
 			updatedAt: encounter.updatedAt.toISOString()
 		},
 		prescription: prescriptionFormData(timeline, encounter.id, todayInBrazil()),
@@ -53,15 +59,26 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 
 export const actions: Actions = {
 	save: async ({ request, locals, params, cookies }) => {
+		const db = getDb();
+		const encounter = await getEncounter(db, locals.doctorId!, params.patientId, params.encounterId);
+		if (!encounter) error(404, 'Consulta não encontrada.');
+		const isChange = encounter.kind === 'prescription_change';
 		const form = await request.formData();
-		const values = encounterFormValues(form);
+		const values = isChange ? { ...encounterFormValues(form), note: '' } : encounterFormValues(form);
 		const prescription = prescriptionFormValues(form);
-		const parsed = parseEncounterWithPrescription(form);
-		if (!parsed.ok) return fail(400, { values, prescription, errors: parsed.errors });
+		const parsed = isChange ? parsePrescriptionChangeForm(form) : parseEncounterWithPrescription(form);
+		if (!parsed.ok) {
+			return fail(400, {
+				values,
+				prescription,
+				errors: parsed.errors,
+				prescriptionError: parsed.prescriptionError
+			});
+		}
 
 		const expected = form.get('updatedAt');
 		const result = await updateEncounter(
-			getDb(),
+			db,
 			locals.doctorId!,
 			params.patientId,
 			params.encounterId,
@@ -76,15 +93,18 @@ export const actions: Actions = {
 		if (isPrescriptionRefusal(result)) {
 			return fail(409, { values, prescription, errors: {}, prescriptionError: result.prescriptionError });
 		}
-		setFlash(cookies, 'Consulta salva.');
+		setFlash(cookies, isChange ? 'Prescrição alterada.' : 'Consulta salva.');
 		redirect(303, `/pacientes/${params.patientId}`);
 	},
 
 	delete: async ({ locals, params, cookies }) => {
-		const result = await softDeleteEncounter(getDb(), locals.doctorId!, params.patientId, params.encounterId);
+		const db = getDb();
+		const encounter = await getEncounter(db, locals.doctorId!, params.patientId, params.encounterId);
+		if (!encounter) error(404, 'Consulta não encontrada.');
+		const result = await softDeleteEncounter(db, locals.doctorId!, params.patientId, params.encounterId);
 		if (!result) error(404, 'Consulta não encontrada.');
 		if (isDeletionBlocked(result)) return fail(409, { deleteBlocked: true });
-		setFlash(cookies, 'Consulta excluída.');
+		setFlash(cookies, encounter.kind === 'prescription_change' ? 'Alteração de prescrição excluída.' : 'Consulta excluída.');
 		redirect(303, `/pacientes/${params.patientId}`);
 	}
 };

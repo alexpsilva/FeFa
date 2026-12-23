@@ -18,13 +18,16 @@
 		items,
 		values,
 		errors = {},
-		prescriptionError
+		prescriptionError,
+		standalone = false
 	}: {
 		/** Medications the patient arrived with. */
 		items: CurrentInfo[];
 		values: PrescriptionFormValues;
 		errors?: Record<string, string>;
 		prescriptionError?: string;
+		/** True on the "Alterar prescrição" screen, where there is no consultation. */
+		standalone?: boolean;
 	} = $props();
 
 	const blankRow = (): AddedRowValues => ({
@@ -59,7 +62,7 @@
 <section id="prescricao" class="space-y-4 scroll-mt-4" aria-labelledby="prescription-title">
 	<div>
 		<h2 id="prescription-title" class="text-lg font-semibold">Prescrição</h2>
-		<p class="text-sm text-slate-600">O que muda nos remédios do paciente a partir desta consulta.</p>
+		<p class="text-sm text-slate-600">O que muda nos remédios do paciente a partir {standalone ? 'desta data' : 'desta consulta'}.</p>
 	</div>
 
 	{#if prescriptionError}

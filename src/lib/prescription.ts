@@ -7,7 +7,7 @@
 
 import { formatDate } from '#lib/format.ts';
 
-export type TimelineEncounter = { id: string; occurredOn: string; createdAt: Date };
+export type TimelineEncounter = { id: string; occurredOn: string; createdAt: Date; kind?: string };
 
 export type TimelineItem = {
 	id: string;

@@ -12,7 +12,7 @@ function hiddenValue(html: string, name: string) {
 test('health check reaches the database', async ({ request }) => {
 	const response = await request.get('/healthz');
 	expect(response.status()).toBe(200);
-	expect(await response.json()).toEqual({ ok: true, migrations: 11 });
+	expect(await response.json()).toEqual({ ok: true, migrations: 12 });
 });
 
 test('pages need a signed-in doctor', async ({ request }) => {
@@ -255,4 +255,51 @@ test("a doctor cannot see or use another doctor's medications or prescription", 
 	html = await (await a.get(patientA)).text();
 	expect(html.slice(html.indexOf('data-testid="current-prescription"'), html.indexOf('id="history-title"'))).toContain(secretName);
 
+});
+
+test('"Alterar prescrição" opens a screen with only the date and the prescription', async ({ signIn }) => {
+	const request = await signIn(DOCTOR_A.email);
+	const created = await request.post('/pacientes/novo', { form: { name: uniqueName('Só prescrição'), phones: '' } });
+	const patientUrl = new URL(created.url()).pathname;
+	expect(await created.text()).toContain(`href="${patientUrl}/prescricao/nova"`);
+
+	let html = await (await request.get(`${patientUrl}/prescricao/nova`)).text();
+	expect(html).toContain('Alterar prescrição');
+	expect(html).toContain('Data da alteração');
+	expect(html).not.toContain('name="note"');
+	expect(html).not.toContain('Conteúdo da consulta');
+
+	// Nothing to save when nothing changes
+	let response = await request.post(`${patientUrl}/prescricao/nova`, { form: { occurredOn: '2026-04-01' } });
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('Nada mudou na prescrição.');
+
+	// A note sent anyway is not saved
+	response = await request.post(`${patientUrl}/prescricao/nova`, {
+		form: { occurredOn: '2026-04-01', note: 'Texto que não deve aparecer', 'added.0.id': '', 'added.0.name': 'Remédio Fictício 5 mg', 'added.0.dosage': '1 cp ao dia' }
+	});
+	html = await response.text();
+	expect(new URL(response.url()).pathname).toBe(patientUrl);
+	expect(html).toContain('Prescrição alterada.');
+	expect(html).toContain('data-testid="prescription-change-label"');
+	expect(html).toContain('Iniciou Remédio Fictício 5 mg');
+	expect(html).not.toContain('Texto que não deve aparecer');
+
+	// Editing it shows the same short form; deleting it undoes its change
+	const changePath = html.match(new RegExp(`href="(${patientUrl}/consultas/[0-9a-f-]{36})"`))![1];
+	html = await (await request.get(changePath)).text();
+	expect(html).toContain('Editar alteração de prescrição');
+	expect(html).not.toContain('name="note"');
+	expect(html).toContain('excluir esta alteração de prescrição não pode ser desfeito');
+	html = await (await request.post(`${changePath}?/delete`, { form: {} })).text();
+	expect(html).toContain('Alteração de prescrição excluída.');
+	expect(html).toContain('Nenhum remédio em uso registrado.');
+
+	// Another doctor cannot open or use the screen for this patient
+	const other = await signIn(DOCTOR_B.email);
+	expect((await other.get(`${patientUrl}/prescricao/nova`)).status()).toBe(404);
+	const refused = await other.post(`${patientUrl}/prescricao/nova`, {
+		form: { occurredOn: '2026-04-02', 'added.0.id': '', 'added.0.name': 'Intruso', 'added.0.dosage': 'x' }
+	});
+	expect(refused.status()).toBe(404);
 });

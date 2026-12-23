@@ -32,6 +32,8 @@ export type PrescriptionContent = {
 	/** Printed at the top of the default layout; absent with a template (the receituário has it). */
 	doctorName?: string;
 	patientName: string;
+	/** The patient's CPF, already formatted (000.000.000-00); absent or null when not registered. */
+	patientCpf?: string | null;
 	/** The printed date, already formatted (dd/mm/aaaa). */
 	date: string;
 	/** This doctor's medications. */
@@ -94,6 +96,22 @@ function formatEndsOn(iso: string) {
 	return `${d}/${m}/${y}`;
 }
 
+/** What identifies the patient: the name with no label, and "CPF 000.000.000-00" when registered. */
+export function patientLines(content: PrescriptionContent): string[] {
+	return content.patientCpf ? [content.patientName, `CPF ${content.patientCpf}`] : [content.patientName];
+}
+
+/**
+ * The lines printed in the template's patient area, which has room for `fit` lines: the name, then
+ * the CPF on its own line; when only the name fits, the CPF follows it on the same line.
+ */
+export function patientAreaLines(content: PrescriptionContent, width: number, fit: number, measure: Measure): string[] {
+	const [name, cpf] = patientLines(content);
+	const nameLines = wrapText(name, width, measure);
+	if (cpf && nameLines.length + 1 <= fit) return [...nameLines, cpf];
+	return wrapText(cpf ? `${name} · ${cpf}` : name, width, measure).slice(0, fit);
+}
+
 /** The medication list as blocks: one per medication, numbered, posology indented under it. */
 export function medicationBlocks(content: PrescriptionContent, width: number, measure: Measure, fontSize: number): Block[] {
 	const indent = fontSize * 1.5;
@@ -108,24 +126,16 @@ export function medicationBlocks(content: PrescriptionContent, width: number, me
 		const details: string[] = [];
 		if (item.dosage) details.push(...item.dosage.split(/\r?\n/));
 		if (item.endsOn) details.push(`Tomar até ${formatEndsOn(item.endsOn)}`);
-		if (other) details.push(item.otherDoctorName ? `Receitado por ${item.otherDoctorName}` : 'Receitado por outro médico');
+		if (other) details.push(`Conforme prescrito por ${item.otherDoctorName || 'outro médico'}`);
 		for (const detail of details) {
 			for (const text of wrapText(detail, width - indent, measure)) lines.push({ text, bold: false, indent });
 		}
 		return { lines, gapBefore: true };
 	};
+	// Other doctors' medications look like the doctor's own, numbered after them, each ending with
+	// who prescribed it (Alex, 2026-12-23)
 	for (const item of content.items) blocks.push(itemBlock(item, false));
-	if (content.otherDoctorItems.length) {
-		const heading = wrapText('Em uso, receitados por outros médicos:', width, measure, true).map((text) => ({
-			text,
-			bold: true,
-			indent: 0
-		}));
-		// The heading stays with the first medication under it
-		const first = itemBlock(content.otherDoctorItems[0], true);
-		blocks.push({ lines: [...heading, ...first.lines], gapBefore: true });
-		for (const item of content.otherDoctorItems.slice(1)) blocks.push(itemBlock(item, true));
-	}
+	for (const item of content.otherDoctorItems) blocks.push(itemBlock(item, true));
 	return blocks;
 }
 
@@ -288,7 +298,9 @@ export async function renderPrescriptionPdf(
 	const header: Block[] = [];
 	if (!patientBox) {
 		header.push({
-			lines: wrapText(`Paciente: ${content.patientName}`, medsBox.width, measure).map((text) => ({ text, bold: false, indent: 0 })),
+			lines: patientLines(content)
+				.flatMap((text) => wrapText(text, medsBox.width, measure))
+				.map((text) => ({ text, bold: false, indent: 0 })),
 			gapBefore: false
 		});
 	}
@@ -314,10 +326,19 @@ export async function renderPrescriptionPdf(
 		lines.slice(0, fit).forEach((line, i) => drawLine(page, line, box.x, box.top - i * lineHeight, false));
 	};
 
+	// The patient's own area: the name, then the CPF on its own line; when the area has room for
+	// only the name, the CPF follows it on the same line
+	const drawPatient = (page: PDFPage, box: Box) => {
+		const fit = Math.max(1, Math.floor(box.height / lineHeight));
+		patientAreaLines(content, box.width, fit, measure).forEach((line, i) =>
+			drawLine(page, line, box.x, box.top - i * lineHeight, false)
+		);
+	};
+
 	pages.forEach((layout, index) => {
 		const page = pdf.addPage([pageSize.width, pageSize.height]);
 		background(page);
-		if (patientBox) drawClipped(page, patientBox, `Paciente: ${content.patientName}`);
+		if (patientBox) drawPatient(page, patientBox);
 		if (dateBox) drawClipped(page, dateBox, content.date);
 		headerLines.forEach((line, i) => drawLine(page, line.text, medsBox.x, medsBox.top - i * lineHeight, false));
 		const top = medsBox.top - headerHeight;

@@ -236,7 +236,7 @@ const emptyFields: ItemFields = {
  */
 export function parseEncounterWithPrescription(form: FormData):
 	| { ok: true; encounter: EncounterInput; prescription: PrescriptionInput }
-	| { ok: false; errors: FieldErrors } {
+	| { ok: false; errors: FieldErrors; prescriptionError?: string } {
 	const values = encounterFormValues(form);
 	const prescription = parsePrescriptionForm(prescriptionFormValues(form), values.occurredOn.trim());
 	const errors: FieldErrors = prescription.ok ? {} : { ...prescription.errors };
@@ -250,6 +250,33 @@ export function parseEncounterWithPrescription(form: FormData):
 	return {
 		ok: true,
 		encounter: { occurredOn: values.occurredOn.trim(), note: values.note.trim() ? values.note : '' },
+		prescription: prescription.data
+	};
+}
+
+/**
+ * Parses the "Alterar prescrição" form: only the date and the prescription. Something in the
+ * prescription has to change, since that is all the entry records.
+ */
+export function parsePrescriptionChangeForm(form: FormData):
+	| { ok: true; encounter: EncounterInput; prescription: PrescriptionInput }
+	| { ok: false; errors: FieldErrors; prescriptionError?: string } {
+	const occurredOn = str(form, 'occurredOn').trim();
+	const prescription = parsePrescriptionForm(prescriptionFormValues(form), occurredOn);
+	const errors: FieldErrors = prescription.ok ? {} : { ...prescription.errors };
+	const dateResult = encounterSchema.shape.occurredOn.safeParse(occurredOn);
+	if (!dateResult.success) errors.occurredOn = dateResult.error.issues[0].message;
+	if (!prescription.ok || Object.keys(errors).length) return { ok: false, errors };
+	if (!prescription.hasChanges) {
+		return {
+			ok: false,
+			errors,
+			prescriptionError: 'Nada mudou na prescrição. Altere a dose, suspenda ou acrescente um remédio antes de salvar.'
+		};
+	}
+	return {
+		ok: true,
+		encounter: { occurredOn, note: '', kind: 'prescription_change' },
 		prescription: prescription.data
 	};
 }

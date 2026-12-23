@@ -13,7 +13,9 @@
 		cancelHref,
 		hidden,
 		before,
-		prescription
+		prescription,
+		withNote = true,
+		dateLabel = 'Data da consulta'
 	}: {
 		values: { occurredOn: string; note: string };
 		errors?: Record<string, string>;
@@ -24,6 +26,9 @@
 		before?: Snippet;
 		/** The prescription section, placed after the note. */
 		prescription?: Snippet;
+		/** False for a prescription change, which has only a date and the prescription. */
+		withNote?: boolean;
+		dateLabel?: string;
 	} = $props();
 
 	let dirty = $state(false);
@@ -54,7 +59,7 @@
 	{@render before?.()}
 
 	<div class="max-w-xs">
-		<label class="label" for="occurredOn">Data da consulta <span class="text-red-700">*</span></label>
+		<label class="label" for="occurredOn">{dateLabel} <span class="text-red-700">*</span></label>
 		<input
 			class="field"
 			id="occurredOn"
@@ -69,6 +74,7 @@
 		<FieldError id="occurredOn-error" message={errors.occurredOn} />
 	</div>
 
+	{#if withNote}
 	<div>
 		<label class="label" for="note">Conteúdo da consulta</label>
 		<p id="note-hint" class="mb-1 text-xs text-slate-500">Pode ficar em branco quando a consulta só altera a prescrição.</p>
@@ -81,6 +87,7 @@
 		>
 		<FieldError id="note-error" message={errors.note} />
 	</div>
+	{/if}
 
 	{@render prescription?.()}
 

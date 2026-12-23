@@ -5,6 +5,8 @@ import {
 	areaBox,
 	medicationBlocks,
 	paginate,
+	patientAreaLines,
+	patientLines,
 	renderPrescriptionPdf,
 	wrapText,
 	type PrescriptionContent,
@@ -37,7 +39,7 @@ describe('wrapText', () => {
 });
 
 describe('medicationBlocks', () => {
-	it('numbers medications, puts posology under them and marks medications from other doctors', () => {
+	it('numbers medications, puts posology under them and ends other doctors’ medications with who prescribed them', () => {
 		const content: PrescriptionContent = {
 			patientName: 'Paciente',
 			date: '22/12/2026',
@@ -47,9 +49,43 @@ describe('medicationBlocks', () => {
 		const blocks = medicationBlocks(content, 200, measure, 10);
 		expect(blocks.map((b) => b.lines.map((l) => l.text))).toEqual([
 			['1. Losartana 50 mg', '1 cp de manhã', '1 cp à noite', 'Tomar até 31/12/2026'],
-			['Em uso, receitados por outros médicos:', '2. Levotiroxina 50 mcg', 'Receitado por Dr. Fulano']
+			['2. Levotiroxina 50 mcg', 'Conforme prescrito por Dr. Fulano']
 		]);
 		expect(blocks[0].lines[1].indent).toBe(15);
+		expect(blocks[1].lines[0].bold).toBe(true);
+		expect(blocks[1].lines[1].indent).toBe(15);
+	});
+
+	it('says "outro médico" when the other doctor’s name was not registered', () => {
+		const content: PrescriptionContent = {
+			patientName: 'Paciente',
+			date: '22/12/2026',
+			items: [],
+			otherDoctorItems: [{ ...item('Levotiroxina 50 mcg', '1 cp em jejum'), fromOtherDoctor: true }]
+		};
+		expect(medicationBlocks(content, 200, measure, 10).map((b) => b.lines.map((l) => l.text))).toEqual([
+			['1. Levotiroxina 50 mcg', '1 cp em jejum', 'Conforme prescrito por outro médico']
+		]);
+	});
+});
+
+describe('patient lines', () => {
+	const base = { date: '22/12/2026', items: [], otherDoctorItems: [] };
+
+	it('prints the name with no label, and the CPF when registered', () => {
+		expect(patientLines({ ...base, patientName: 'Maria Fictícia' })).toEqual(['Maria Fictícia']);
+		expect(patientLines({ ...base, patientName: 'Maria Fictícia', patientCpf: null })).toEqual(['Maria Fictícia']);
+		expect(patientLines({ ...base, patientName: 'Maria Fictícia', patientCpf: '123.456.789-09' })).toEqual([
+			'Maria Fictícia',
+			'CPF 123.456.789-09'
+		]);
+	});
+
+	it('puts the CPF under the name in the template area, or beside it when only one line fits', () => {
+		const content = { ...base, patientName: 'Maria Fictícia', patientCpf: '123.456.789-09' };
+		expect(patientAreaLines(content, 100, 2, measure)).toEqual(['Maria Fictícia', 'CPF 123.456.789-09']);
+		expect(patientAreaLines(content, 100, 1, measure)).toEqual(['Maria Fictícia · CPF 123.456.789-09']);
+		expect(patientAreaLines({ ...base, patientName: 'Maria Fictícia' }, 100, 1, measure)).toEqual(['Maria Fictícia']);
 	});
 });
 

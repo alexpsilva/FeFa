@@ -29,7 +29,10 @@ export type PatientInput = {
 	note: string | null;
 };
 
-export type EncounterInput = { occurredOn: string; note: string };
+export type EncounterKind = 'consultation' | 'prescription_change';
+
+/** kind is set when the entry is created and never changes; a prescription change has no note. */
+export type EncounterInput = { occurredOn: string; note: string; kind?: EncounterKind };
 
 /** The edit was based on an older version: someone saved the record in the meantime. */
 export type Conflict = { conflict: true; current: Date };
@@ -262,6 +265,7 @@ export async function listEncounters(
 				id: encounters.id,
 				occurredOn: encounters.occurredOn,
 				note: encounters.note,
+				kind: encounters.kind,
 				createdAt: encounters.createdAt,
 				updatedAt: encounters.updatedAt
 			})
@@ -300,7 +304,8 @@ export async function createEncounter(
 					doctorId,
 					patientId,
 					occurredOn: input.occurredOn,
-					note: input.note,
+					note: input.kind === 'prescription_change' ? '' : input.note,
+					kind: input.kind ?? 'consultation',
 					createdBy: doctorId,
 					updatedBy: doctorId
 				})
@@ -337,6 +342,8 @@ export async function updateEncounter(
 			if (expectedUpdatedAt && current.updatedAt.toISOString() !== expectedUpdatedAt) {
 				return { conflict: true, current: current.updatedAt } as const;
 			}
+			// A prescription change stays one: it never gets a note
+			if (current.kind === 'prescription_change') input = { ...input, note: '' };
 			const textChanged = current.note !== input.note || current.occurredOn !== input.occurredOn;
 			let updated = current;
 			if (textChanged) {

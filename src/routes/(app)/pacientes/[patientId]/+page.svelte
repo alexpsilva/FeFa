@@ -59,7 +59,7 @@
 	<section class="card p-4 sm:p-6" aria-labelledby="prescription-title" data-testid="current-prescription">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 id="prescription-title" class="text-xl font-semibold">Prescrição atual</h2>
-			<a href={`/pacientes/${p.id}/consultas/nova#prescricao`} class="btn-secondary">Alterar prescrição</a>
+			<a href={`/pacientes/${p.id}/prescricao/nova`} class="btn-secondary">Alterar prescrição</a>
 		</div>
 		{#if data.prescription.length === 0}
 			<p class="mt-3 text-sm text-slate-600">Nenhum remédio em uso registrado.</p>
@@ -110,7 +110,9 @@
 						<span>
 							<span class="font-medium">{formatDate(item.prescribedOn)}</span>
 							<span class="text-slate-600">
-								· {item.encounterOn ? `após a consulta de ${formatDate(item.encounterOn)}` : 'prescrição atual'}
+								· {item.encounterOn
+									? `após a ${item.encounterIsChange ? 'alteração de prescrição' : 'consulta'} de ${formatDate(item.encounterOn)}`
+									: 'prescrição atual'}
 								{#if item.includesOtherDoctors}· com outros médicos{/if}
 								{#if item.pages > 1}· {item.pages} páginas{/if}
 							</span>
@@ -154,13 +156,19 @@
 				{#each data.encounters.items as encounter (encounter.id)}
 					<li class="card p-4 sm:p-5">
 						<div class="flex items-start justify-between gap-3">
-							<h3 class="font-semibold">
-								<time datetime={encounter.occurredOn}>{formatDateLong(encounter.occurredOn)}</time>
-							</h3>
+							<div>
+								<h3 class="font-semibold">
+									<time datetime={encounter.occurredOn}>{formatDateLong(encounter.occurredOn)}</time>
+								</h3>
+								{#if encounter.kind === 'prescription_change'}
+									<p class="text-sm text-slate-600" data-testid="prescription-change-label">Alteração de prescrição</p>
+								{/if}
+							</div>
 							<a
 								href={`/pacientes/${p.id}/consultas/${encounter.id}`}
 								class="shrink-0 text-sm font-semibold text-brand-700 hover:underline"
-								aria-label={`Editar consulta de ${formatDate(encounter.occurredOn)}`}>Editar</a
+								aria-label={`Editar ${encounter.kind === 'prescription_change' ? 'alteração de prescrição' : 'consulta'} de ${formatDate(encounter.occurredOn)}`}
+								>Editar</a
 							>
 						</div>
 						{#if encounter.note}
@@ -188,7 +196,7 @@
 						{#if encounter.after.length > 0}
 							<details class="mt-2 text-sm">
 								<summary class="cursor-pointer font-medium text-brand-700"
-									>Ver prescrição após esta consulta ({encounter.after.length})</summary
+									>Ver prescrição após esta {encounter.kind === 'prescription_change' ? 'alteração' : 'consulta'} ({encounter.after.length})</summary
 								>
 								<ul class="mt-2 space-y-1 rounded-lg bg-slate-50 p-3">
 									{#each encounter.after as item (item.id)}
