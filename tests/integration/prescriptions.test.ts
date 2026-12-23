@@ -336,13 +336,13 @@ describe('prescription changes (entries from "Alterar prescrição")', () => {
 	it('are saved with no note, stay prescription changes when edited, and count for the prescription', async () => {
 		const doctor = await createDoctor(db);
 		const patient = await createPatient(db, doctor.id, patientInput());
-		const change = await createEncounter(
+		const change = (await createEncounter(
 			db,
 			doctor.id,
 			patient.id,
 			{ occurredOn: '2026-03-01', note: 'ignorado', kind: 'prescription_change' },
 			add('Medicamento A')
-		);
+		))!;
 		expect(change).toMatchObject({ kind: 'prescription_change', note: '' });
 
 		const timeline = await loadTimeline(db, doctor.id, patient.id);
@@ -358,14 +358,14 @@ describe('prescription changes (entries from "Alterar prescrição")', () => {
 		expect(updated).toMatchObject({ kind: 'prescription_change', note: '', occurredOn: '2026-03-02' });
 
 		// Ordinary consultations keep their kind
-		const visit = await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-03-05', note: 'Consulta' });
+		const visit = (await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-03-05', note: 'Consulta' }))!;
 		expect(visit.kind).toBe('consultation');
 	});
 
 	it('the database refuses a prescription change with a note or an unknown kind', async () => {
 		const doctor = await createDoctor(db);
 		const patient = await createPatient(db, doctor.id, patientInput());
-		const change = await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-03-01', note: '', kind: 'prescription_change' }, add('Medicamento A'));
+		const change = (await createEncounter(db, doctor.id, patient.id, { occurredOn: '2026-03-01', note: '', kind: 'prescription_change' }, add('Medicamento A')))!;
 		await expect(db.execute(sql`update encounters set note = 'x' where id = ${change.id}`)).rejects.toThrow();
 		await expect(db.execute(sql`update encounters set kind = 'outra' where id = ${change.id}`)).rejects.toThrow();
 	});
